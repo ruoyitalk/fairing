@@ -47,15 +47,15 @@ const sorted=()=>items.filter(x=>x.position&&!x.finished).sort((a,b)=>b.touched-
 const heading=(s,right='')=>`<div class="head"><h1>${s}</h1>${right}</div>`;
 const sub=(s,right='')=>`<div class="head sub"><h2>${s}</h2>${right}</div>`;
 function daily(){
-  const x=picks[0], current=sorted();
+  const x=picks[0], current=sorted().filter(a=>!a.dismissed);
   const hero=x?`<article class="hero"><div class="eyebrow">今日选读 · ${esc(x.topic)} · ${esc(label(x))}</div>
     <h2>${title(x)}</h2><p class="summary">${esc(x.excerpt||x.author||x.source)}</p>
     <div class="actions">${action('read',readLabel(x),x.id,'')}${action('detail','详情与反馈',x.id,'quiet')}</div></article>`:
     '<article class="hero"><h2>今天的精选读完了</h2><a href="#discover">去发现更多内容 →</a></article>';
   const recommend=picks.slice(1);
-  const bottom=items.filter(a=>a.kind==='article'&&!picks.includes(a)&&a.ready&&a.feedback!=='没兴趣').slice(0,6);
+  const bottom=items.filter(a=>a.kind==='article'&&a.suggestible&&!picks.includes(a)).slice(0,6);
   return heading('今天读什么',`<small>${today.replaceAll('-',' / ')}</small>`)+
-    `<section class="lead">${hero}<aside class="aside"><h3>${current.length?'继续阅读':'从书架翻开一本'}</h3>${(current.length?current:items.filter(a=>a.kind==='book'&&a.ready&&!picks.includes(a)&&!a.feedback).sort((a,b)=>Number(b.cover)-Number(a.cover))).slice(0,3).map(row).join('')}</aside></section>`+
+    `<section class="lead">${hero}<aside class="aside"><h3>${current.length?'继续阅读':'从书架翻开一本'}</h3>${(current.length?current:items.filter(a=>a.kind==='book'&&a.suggestible&&!picks.includes(a)).sort((a,b)=>Number(b.cover)-Number(a.cover))).slice(0,3).map(row).join('')}</aside></section>`+
     (recommend.length?sub('也值得一读','<a class="muted" href="#discover">全部发现 →</a>')+grid(recommend):'')+
     (bottom.length?sub('新到文章')+grid(bottom):'')
 }

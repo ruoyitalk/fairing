@@ -64,9 +64,13 @@ def recommend(items,date=None):
         if d['kind']=='article' and d['day']:
             base+= 3 if d['day']==date else 1
         return base+4*jitter(d)
-    pool=[d for d in items if d['ready'] and not (d.get('position') or d.get('finished'))
-          and d.get('feedback') not in ('没兴趣','太啰嗦','不喜欢文风')
-          and not BLOCK.search(d['title'])]
+    for d in items:
+        # Home suggestions and the new-article row use the same exclusion rules.
+        # Explicit searches and the user's own shelf retain the original entry.
+        d['dismissed']=d.get('feedback') in ('没兴趣','太啰嗦','不喜欢文风')
+        d['suggestible']=bool(d['ready'] and not (d.get('position') or d.get('finished'))
+                              and not d['dismissed'] and not BLOCK.search(d['title']))
+    pool=[d for d in items if d['suggestible']]
     pool.sort(key=rank,reverse=True)
     chosen=[]
     def choose(candidates,reason):

@@ -168,3 +168,22 @@ def test_scanned_epub_follows_mixed_html_and_svg_order(instance):
         page_data=a.get(url+str(page)).content
         assert Image.open(io.BytesIO(page_data)).getpixel((0,0))[0]==expected
     assert a.get(url+'2').status_code==404
+
+
+def test_negative_feedback_covers_all_home_rows_and_can_be_undone(instance):
+    a=browser(instance)
+    key=store.uid("reading-style-feedback")
+    with store.db() as c:
+        store.upsert(c,dict(id=key,title='我的群像故事',kind='article',fmt='text',
+                            excerpt='普通人从一个小城走出来。'*10,source='人物',body='文本',day=store.today()))
+    def library():
+        data=a.get('/api/v1/library').json()
+        return data['picks'],next(x for x in data['items'] if x['id']==key)
+    assert library()[1]['suggestible']
+    for label in ['太啰嗦','不喜欢文风','没兴趣']:
+        assert a.post('/api/v1/works/'+key+'/state',json={'feedback':label}).status_code==200
+        picks,item=library()
+        assert key not in picks and item['dismissed'] and not item['suggestible']
+        assert a.get('/api/v1/works/'+key+'/read').json()['text']=='文本'
+    assert a.post('/api/v1/works/'+key+'/state',json={'feedback':''}).status_code==200
+    assert library()[1]['suggestible']
