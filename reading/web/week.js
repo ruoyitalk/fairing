@@ -20,15 +20,14 @@ function positions(weekly){
 }
 
 export function weeklyPage(weekly,films){
-  const head=`<div class="head supplement"><h1>每周副刊</h1><small>${weekly.week.replaceAll('-','.')} 起</small></div>
-    <nav class="sections" aria-label="副刊栏目">
-      <a href="/weekly" ${films?'':'aria-current="page"'}>互动专题</a>
+  const head=`<nav class="sections" aria-label="小工具与片单">
+      <a href="/weekly" ${films?'':'aria-current="page"'}>小工具</a>
       <a href="/weekly/films" ${films?'aria-current="page"':''}>本周片单</a>
     </nav>`;
   if(films)return head+`<div class="film-label"><small>每周一更新 · 5 部影视</small>
     <a id="film-home" ${external}>Seerr 选片 ↗</a></div>
     <div id="films"></div><small>TMDb 评分采自 2026 年 12 月 14 日。换片仅在本机保留一周。</small>`;
-  return head+`<div id="week-switch" class="filters" role="group" aria-label="选择实验"></div>
+  return head+`<div id="week-switch" class="filters" role="group" aria-label="选择工具"></div>
     <section class="week-spread"><div id="week-lab"></div><aside class="week-notes" id="week-notes"></aside></section>`;
 }
 
@@ -65,7 +64,7 @@ export function mountWeek(root,weekly,articles,row,esc,films){
   const keys=[weekly.lab,...Object.keys(labs).filter(key=>key!==weekly.lab)];
   for(const key of keys){
     const b=document.createElement('button');
-    b.type='button';b.textContent=(key===weekly.lab?'本周 · ':'')+labs[key][0];
+    b.type='button';b.textContent=labs[key][0];
     b.dataset.lab=key;b.onclick=()=>show(key);switches.appendChild(b);
   }
   function show(key){
@@ -84,7 +83,7 @@ export function mountWeek(root,weekly,articles,row,esc,films){
     el('#week-notes').innerHTML=`<article><span class="eyebrow">相关阅读</span><h3>${title}</h3>
       <p>${summary}</p><a class="note-origin" href="${href}" ${external}>${label} · 英文原文 ↗</a>
       ${match?'<h4>站内文章</h4>'+row(match):''}</article>
-      <a class="note-origin" href="/api/v1/labs/${key}/download" download>下载这个实验（HTML）</a>`;
+      <a class="note-origin" href="/api/v1/labs/${key}/download" download>离线使用（HTML）</a>`;
   }
   show(weekly.lab);
 }

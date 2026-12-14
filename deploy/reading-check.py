@@ -4,6 +4,7 @@ from pathlib import Path
 from zipfile import ZipFile
 from PIL import Image
 import hashlib
+import re
 
 local='http://127.0.0.1:8501'
 base=os.environ['FAIRING_OIDC_REDIRECT_URI'].split('/oauth2callback')[0]
@@ -46,13 +47,15 @@ def run(readonly=True):
     assert requests.get(local+'/books').status_code==401
     assert requests.get(local+'/api/v1/requests').status_code==401
     a=session()
-    assert '若呓阅读' in a.get(base+'/').content.decode()
+    html=a.get(base+'/').content.decode()
+    assert '若呓阅读' in html
+    assets=re.search(r'src="(/static/r-[0-9a-f]{16})/home\.js"',html)[1]
     for page in ['/shelf?filter=书籍&page=2','/articles?page=2','/search','/requests','/weekly','/weekly/films']:
         view=a.get(base+page)
-        assert view.status_code==200 and '/static/home.js' in view.text and 'href="/weekly"' in view.text
+        assert view.status_code==200 and assets+'/home.js' in view.text and 'href="/weekly"' in view.text
     print('protected library, article, search, request and supplement routes verified')
     for f in ['site.css','home.js','routes.js','reader.js','passage.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
-        r=a.get(base+'/static/'+f)
+        r=a.get(base+assets+'/'+f)
         assert r.status_code==200 and len(r.content)>500,(f,r.status_code)
     data=a.get(base+'/api/v1/library').json()
     assert set(data['readingOrder'])=={i['id'] for i in data['items'] if i['suggestible']}

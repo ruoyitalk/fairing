@@ -1,6 +1,6 @@
 // Pure models, shared by the reader and the standalone, offline edition.
 export const labs = {
-  time: ['工作与自我', '自动化每周能省多少时间？', '每周少做 350 分钟重复劳动，扣掉维护，再给自己留两成，最后拿回的是 61 分钟。'],
+  time: ['工时计算', '这件事值得写程序吗？', '填入每周做几次、前后各花多久和维护成本，算一算几周能省回写程序的时间。'],
   life: ['人工生命', '生命游戏里的滑翔机', '没有一个格子会移动。四轮之后，相同的图案却向右下方挪了一格。'],
   vote: ['虚拟社会', '表决顺序如何影响结果', '居民没有改票。只要改一改谁最后上场，就能选出三个不同的赢家。'],
   road: ['城市交通', '多一条路，为什么更堵？', '全开时人均多花 5 分钟。只放行 1,000 辆，平均最快，另外 2,000 辆却更慢了。']
@@ -53,26 +53,26 @@ const meter=(label,n,max,unit)=>`<div class="lx-line"><span>${label}</span>
 const inputs=[
   ['每周做几次',10,100000],['原来每次用时（分钟）',40,10080],
   ['现在每次含复核（分钟）',5,10080],['每周维护（分钟）',45,10080],
-  ['前期开发（小时）',8,100000],['归自己支配（%）',20,100]
+  ['写程序花了几小时',8,100000]
 ];
 function time(root) {
   root.innerHTML=`<div class="lx-fields">${inputs.map(([name,n,max])=>
     `<label>${name}<input type="number" required step="any" min="0" max="${max}" value="${n}"></label>`).join('')}</div>
-    <div class="lx-result" aria-live="polite"></div><small>假设每周工作量固定，只算投入的时间。回本按全部净节省计算，归自己的时间单独列出。</small>`;
+    <div class="lx-result" aria-live="polite"></div><small>默认数字仅为示例。按每周工作量不变计算，修改数字即可重算。</small>`;
   const fields=[...root.querySelectorAll('input')], out=root.querySelector('.lx-result');
   root.oninput=()=>{
     if(fields.some(x=>!x.validity.valid)){
       out.textContent='请填入范围内的非负数，比例最高 100%。';return;
     }
-    const [count,before,after,upkeep,build,percent]=fields.map(x=>x.valueAsNumber);
-    const b=budget(count,before,after,upkeep,build*60,percent);
+    const [count,before,after,upkeep,build]=fields.map(x=>x.valueAsNumber);
+    const b=budget(count,before,after,upkeep,build*60,100);
     if(b.net<=0){
       out.textContent=(b.net===0?'省下的时间全用在维护上了。':'每周反而多花 '+digits(-b.net)+' 分钟。')+' 按现在的用法还省不出时间。';
       return;
     }
     const payoff=!build?'无需前期投入':b.weeks<0.1?'不到 0.1 周回本':'约 '+digits(b.weeks)+' 周回本';
     out.innerHTML=meter('每周省下',b.gross,b.gross,'分钟')+meter('扣除维护',b.net,b.gross,'分钟')+
-      meter('自己支配',b.owned,b.gross,'分钟')+`<strong>${payoff} · 一年净省 ${digits(b.net*52/60-build)} 小时</strong>`;
+      `<strong>${payoff} · 每周净省 ${digits(b.net)} 分钟</strong>`;
   };
   root.oninput();
 }

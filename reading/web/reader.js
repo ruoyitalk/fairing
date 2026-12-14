@@ -1,6 +1,7 @@
-import {enableTranslation,textParts} from './passage.js';
+import {enableTranslation,textParts,articleGuide} from './passage.js';
 const $=s=>document.querySelector(s);
 const clamp=n=>Math.min(1,Math.max(0,n));
+const vendor=file=>new URL('./vendor/'+file,import.meta.url).href;
 let pdfjs;
 async function dependency(src) {
   return new Promise((resolve,reject)=>{
@@ -26,10 +27,10 @@ export async function openReader(x,preview,api,warn,after) {
       <div class="type-row"><button id="night" class="secondary">切换明暗</button><button class="secondary" id="mode" hidden></button></div>
     </dialog>
     <dialog id="translation" aria-label="翻译"><div class="head"><h3>翻译</h3><button class="quiet dismiss">关闭</button></div>
-      <p class="passage" dir="auto"></p><p class="translated" role="status"></p><small></small>
+      <p class="passage" dir="auto"></p><p class="clue" hidden></p><p class="translated" role="status"></p><small></small>
       <div class="actions"><select aria-label="原文语言" hidden><option value="en">英语</option><option value="ja">日语</option>
       <option value="ko">韩语</option><option value="de">德语</option><option value="es">西班牙语</option><option value="fr">法语</option></select>
-      <button class="do-translate">翻译成中文</button></div>
+      <button class="ask-hint secondary" hidden></button><button class="recall secondary" hidden></button><button class="do-translate">翻译成中文</button></div>
     </dialog>`;
   const background=document.querySelectorAll('body > header, body > main');
   background.forEach(el=>el.inert=true);
@@ -92,6 +93,10 @@ export async function openReader(x,preview,api,warn,after) {
         const content=document.createElement('article');content.id='prose';
         content.style.setProperty('--size',font+'px');
         const h=document.createElement('h2');h.textContent=toc[unit];content.append(h);
+        if(x.kind==='article'){
+          const summary=articleGuide(x,data,api,path,signal);
+          if(summary)content.append(summary)
+        }
         for(const {text,offset} of textParts(data.text)){
           if(text.trim()===h.textContent.trim()||!text.trim())continue;
           const p=document.createElement('p');
@@ -99,17 +104,26 @@ export async function openReader(x,preview,api,warn,after) {
           p.dir='auto';
           p.textContent=text;content.append(p)
         }
-        if(content.children.length===1){
+        if(!content.querySelector('p[data-start]')){
           const empty=document.createElement('p');empty.textContent='本节没有文字，请翻到下一节或查看原版。';
           content.append(empty)
+        }
+        if(!preview&&x.kind==='article'){
+          const votes=document.createElement('div');votes.className='reader-votes';
+          for(const [doName,text,feedback] of [['rate0','喜欢','喜欢'],['rate2','不感兴趣','没兴趣']]){
+            const b=document.createElement('button');b.type='button';b.className='quiet';
+            b.dataset.do=doName;b.dataset.id=x.id;b.textContent=text;
+            b.setAttribute('aria-pressed',String(x.feedback===feedback));votes.append(b)
+          }
+          content.append(votes)
         }
         setPassage(data.text,unit,data.publicRevision);
         sc.replaceChildren(content);
       }else if(mode==='pdf'){
-        pdfjs??=await import('/static/vendor/pdf.min.mjs');
-        pdfjs.GlobalWorkerOptions.workerSrc='/static/vendor/pdf.worker.min.mjs';
-        pdf??=await pdfjs.getDocument({url:prefix+'/file',cMapUrl:'/static/vendor/cmaps/',cMapPacked:true,
-          standardFontDataUrl:'/static/vendor/standard_fonts/',wasmUrl:'/static/vendor/wasm/',isEvalSupported:false}).promise;
+        pdfjs??=await import(vendor('pdf.min.mjs'));
+        pdfjs.GlobalWorkerOptions.workerSrc=vendor('pdf.worker.min.mjs');
+        pdf??=await pdfjs.getDocument({url:prefix+'/file',cMapUrl:vendor('cmaps/'),cMapPacked:true,
+          standardFontDataUrl:vendor('standard_fonts/'),wasmUrl:vendor('wasm/'),isEvalSupported:false}).promise;
         total=pdf.numPages;unit=Math.min(unit,total-1);
         const pg=await pdf.getPage(unit+1);
         if(ticket!==seq||!active)return;
@@ -134,8 +148,8 @@ export async function openReader(x,preview,api,warn,after) {
   async function spread(cfi=''){
     loaded=false;mode='epub';setPassage();nav();
     try{
-      if(!window.JSZip)await dependency('/static/vendor/jszip.min.js');
-      if(!window.ePub)await dependency('/static/vendor/epub.min.js');
+      if(!window.JSZip)await dependency(vendor('jszip.min.js'));
+      if(!window.ePub)await dependency(vendor('epub.min.js'));
       if(!active)return;
       sc.innerHTML='<div id="spread"></div>';
       const file=await fetch(prefix+'/file');

@@ -205,13 +205,14 @@ def test_negative_feedback_covers_all_home_rows_and_can_be_undone(instance):
 
 def test_library_pages_and_ranked_catalogue(instance):
     public=TestClient(instance,base_url=ORIGIN)
+    from reading.app import ASSETS
     signed=browser(instance)
     for path in ('/shelf?filter=书籍&page=2','/articles?page=2','/search','/requests','/weekly','/weekly/films'):
         login=public.get(path)
-        assert login.status_code==200 and '/static/login.js' in login.text
-        assert '小城故事' not in login.text and '/static/home.js' not in login.text
+        assert login.status_code==200 and ASSETS+'/login.js' in login.text
+        assert '小城故事' not in login.text and '/home.js' not in login.text
         page=signed.get(path)
-        assert page.status_code==200 and '/static/home.js' in page.text
+        assert page.status_code==200 and ASSETS+'/home.js' in page.text
         assert 'href="/weekly"' in page.text and 'no-store' in page.headers['cache-control']
     assert public.get('/api/v1/library').status_code==401
     assert signed.get('/weekly/unlisted').status_code==404

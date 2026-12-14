@@ -19,7 +19,7 @@ import tempfile
 
 from authlib.integrations.starlette_client import OAuth
 from fastapi import FastAPI, Depends, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
@@ -28,10 +28,26 @@ from fairing.web_auth import read_secret, parse_allowed_emails, homeserver_key_m
 from . import store, sources, orders, catalogue, translation
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
-from .ranking import recommend
+from .ranking import recommend, local_history
 from .weekly import edition, takeaway
 
 PUBLIC = Path(__file__).parent/'web'
+
+
+def asset_base(directory):
+    # One path per release keeps the entire relative JS module graph together,
+    # even when the edge caches unversioned scripts and CSS for several hours.
+    version=hashlib.sha256()
+    for path in sorted(directory.iterdir()):
+        if path.is_file() and path.suffix in {'.js','.css','.svg','.html'}:
+            version.update(path.name.encode()+b'\0'+hashlib.sha256(path.read_bytes()).digest())
+    return '/static/r-'+version.hexdigest()[:16]
+
+
+ASSETS=asset_base(PUBLIC)
+PAGES={name:(PUBLIC/name).read_text(encoding='utf-8').replace('/static/',ASSETS+'/')
+       for name in ('index.html','login.html')}
+
 AUTH = Path(os.environ['FAIRING_SECRET_DIR'])
 REDIRECT = os.environ['FAIRING_OIDC_REDIRECT_URI']
 ORIGIN = REDIRECT.split('/oauth2callback')[0]
@@ -98,7 +114,7 @@ def book_client(req:Request):
 @app.get('/weekly')
 @app.get('/weekly/films')
 def home(req:Request):
-    return FileResponse(PUBLIC/('index.html' if req.session.get('reader') else 'login.html'))
+    return HTMLResponse(PAGES['index.html' if req.session.get('reader') else 'login.html'])
 
 
 @app.get('/login')
@@ -192,7 +208,7 @@ def library():
     items=store.catalogue()
     day=store.today()
     order=[]
-    selected=recommend(items, day, reading_order=order)
+    selected=recommend(items, day, reading_order=order, history=local_history())
     with store.db() as c:
         feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
     for item in items:
@@ -339,6 +355,11 @@ def translate_passage(key:str,request:translation.Passage):
     return translation.translate(content['text'],request)
 
 
+@api.post('/works/{key}/summary')
+def summarize_article(key:str,request:translation.Revision):
+    return translation.summarize(work(key),request)
+
+
 @api.get('/works/{key}/image')
 def image(key:str,page:int|None=None):
     row=work(key)
@@ -438,4 +459,5 @@ def upload(file:UploadFile):
 
 
 app.include_router(api)
+app.mount(ASSETS,StaticFiles(directory=PUBLIC),name='versioned-static')
 app.mount('/static',StaticFiles(directory=PUBLIC),name='static')

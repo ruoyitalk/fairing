@@ -1,7 +1,7 @@
 // Only these local addresses may be restored after a sign-in.
 export const pages = {
   '/':'首页', '/shelf':'书架', '/articles':'文章', '/search':'找书',
-  '/requests':'我的请求', '/weekly':'互动专题', '/weekly/films':'本周片单'
+  '/requests':'我的请求', '/weekly':'小工具', '/weekly/films':'本周片单'
 };
 const aliases = { '#home':'/', '#shelf':'/shelf', '#discover':'/articles',
   '#search':'/search', '#requests':'/requests', '#week':'/weekly' };

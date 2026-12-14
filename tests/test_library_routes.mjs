@@ -56,7 +56,7 @@ test('the feature and the films are separate page bodies',()=>{
 });
 
 import {displayTitle} from '../reading/web/routes.js';
-import {passageRange,textParts} from '../reading/web/passage.js';
+import {passageRange,textParts,englishClue} from '../reading/web/passage.js';
 
 test('narrow rows rotate in threes and keep full titles for details',()=>{
   const title='桥下人家（来自不同城市的五个年轻人在大城市生活的纪实故事）';
@@ -80,4 +80,13 @@ test('selection spans paragraphs and sends character offsets, not UTF-16 offsets
   assert.equal(passageRange('🌷'.repeat(1600),0,3200).end,1600);
   assert.throws(()=>passageRange('a'.repeat(1601),0,1601),/1600/);
   assert.throws(()=>passageRange(body,0,0))
+});
+
+test('English reading starts with a local prompt, never a revealed translation',()=>{
+  assert.match(englishClue('Although it rained, we still left the house.'),/让步/);
+  assert.match(englishClue('The train stopped because the bridge was closed.'),/原因/);
+  assert.match(englishClue('shadows'),/放回原句/);
+  assert.equal(englishClue('开门的那一刻，有人走了进来。'),'');
+  assert.equal(englishClue('これは日本語です。'),'');
+  assert.equal(readerPath('/search','#week'),'/weekly')
 });

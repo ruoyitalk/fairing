@@ -6,9 +6,16 @@ const $=s=>document.querySelector(s), root=$('#app'), panel=$('#panel');
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
 let items=[], byId={}, picks=[], ranked=[], today='', sources=[], page, filter='全部', topic='全部', query='',  external=[], notice='', timer;
 const kinds={article:'文章',book:'书籍',comic:'漫画'};
-const warn=msg=>{
+const warn=(msg,undo)=>{
   if(panel.open){const note=panel.querySelector('[role=status]');if(note){note.textContent=msg;return}}
-  const box=$('#toast');box.textContent=msg;box.hidden=false;clearTimeout(timer);timer=setTimeout(()=>box.hidden=true,3500)
+  const box=$('#toast');box.textContent=msg;box.hidden=false;clearTimeout(timer);
+  if(undo){
+    const button=document.createElement('button');
+    button.className='quiet';button.textContent='撤销';
+    button.onclick=async()=>{button.disabled=true;try{await undo()}catch(e){warn(e.message)}};
+    box.append(button)
+  }
+  timer=setTimeout(()=>box.hidden=true,undo?7000:3500)
 };
 async function api(route,body,options={}){
   const request={...options};
@@ -71,22 +78,26 @@ function resume(x){
 }
 function article(x){
   const date=x.day&&x.day!==today?' · '+x.day.replaceAll('-','.') : '';
+  const intro=x.intro?`<span class="intro" dir="auto">${esc(x.intro)}</span>`:'';
+  const category=x.topic&&x.topic!=='其他'?esc(x.topic)+' · ':'';
+  const negative=x.feedback==='没兴趣';
   return `<article class="story"><button class="headline" data-do="${x.ready?'read':'detail'}" data-id="${x.id}">
-    <strong>${title(x)}</strong><small>${info(x)}${esc(date)}${state(x)?' · '+esc(state(x)):''}</small>
-    </button>${moreButton(x)}</article>`
+    <strong>${title(x)}</strong>${intro}</button>
+    <div class="story-line"><small>${category}${info(x)}${esc(date)}${state(x)?' · '+esc(state(x)):''}</small>
+    ${action('rate2',negative?'撤销反馈':'不感兴趣',x.id,'quiet skip')}${moreButton(x)}</div></article>`
 }
 const stories=data=>`<div class="stories">${data.map(article).join('')}</div>`;
 const narrow=matchMedia('(max-width: 600px)');
 narrow.addEventListener('change',()=>{if(page==='home')draw()});
 function daily(){
   const front=frontPage(picks,ranked,round,narrow.matches?3:4);
-  const current=sorted().find(a=>!a.dismissed);
+  const current=sorted().find(a=>!a.dismissed&&!a.filtered&&a.position.percent<100);
   const swap=front.canRotate?action('rotate','换一组','','quiet swap'):'';
   return `<h1 class="sr-only">首页</h1><div class="front">
     ${current?resume(current):''}
     <section class="featured">${sub('推荐书目',swap)}
       ${front.books.length?covers(front.books):link('/search','找书和漫画')}</section>
-    <section class="front-news">${sub('文章',link('/articles','全部'))}
+    <section class="front-news">${sub('文章',link('/articles','更多'))}
       ${front.articles.length?stories(front.articles.slice(0,3)):link('/articles','浏览文章')}</section>
   </div>`
 }
@@ -125,8 +136,11 @@ function shelf(){
 function articles(){
   const articles=items.filter(x=>paper(x)&&x.ready).sort((a,b)=>b.day.localeCompare(a.day)||b.added-a.added);
   const topics=[...new Set(articles.map(x=>x.topic).filter(Boolean))];
-  const data=articles.filter(x=>topic==='全部'||x.topic===topic);
-  return heading('文章',choices(['全部',...topics],topic,'topic','文章分类'))+paged(data,10)
+  const selected=topic==='全部'?'推荐':topic;
+  const data=selected==='推荐'?ranked.filter(paper):
+    articles.filter(x=>selected==='全部文章'||x.topic===selected);
+  return heading('文章',choices(['推荐','全部文章',...topics],selected,'topic','文章分类'))+
+    (data.length?paged(data,10):`<p class="empty">暂时没有新文章。${link('/articles?topic=全部文章','全部文章')}</p>`)
 }
 let requests=[], editions=[], moreEditions=false, lookupSeq=0, orderSeq=0;
 let catalogueKind='', catalogueOrigin='', resolving='', inputTimer, pollTimer;
@@ -258,19 +272,33 @@ function modal(heading,content){
   if(!panel.open)panel.showModal();panel.scrollTop=0;
 }
 function detail(x){
-  const feedback=['喜欢','收获','没兴趣','太啰嗦','不喜欢文风'];
+  const feedback=['喜欢','有收获','不感兴趣','太啰嗦','不喜欢文风'];
   const source=x.url?`<a target="_blank" rel="noopener noreferrer" href="${esc(x.url)}">查看来源 ↗</a>`:'';
   const full=displayTitle(x)===x.title?'':`<details><summary>完整书名</summary><p class="original-title">${esc(x.title)}</p></details>`;
   modal([kinds[x.kind],x.topic].filter(Boolean).join(' · '),`${paper(x)?'':cover(x)}<h2>${title(x)}</h2><small>${info(x)}</small>
-    <p class="summary">${esc(x.excerpt)}</p>
+    <p class="summary">${esc(x.intro||x.excerpt)}</p>
     <div class="actions">${x.ready?action('read',readLabel(x),x.id,''):action('order-work','请求获取',x.id,'')}
     ${x.fmt==='epub'?action('sample',x.image_pages?'试读图版':'试读一节',x.id):''}</div>
     <div class="actions meta-actions">${action('want',x.want?'取消想读':'想读',x.id,'quiet')}${action('favorite',x.favorite?'已收藏':'收藏',x.id,'quiet')}
     ${x.ready?action('finished',x.finished?'标为未读':'标为读完',x.id,'quiet'):''}</div>
     ${full}
-    <hr><details ${x.feedback?'open':''}><summary>阅读反馈</summary>
-    <div class="actions">${feedback.map((v,i)=>action('rate'+i,i===1?'有收获':v,x.id,'secondary chip'+(x.feedback===v?' active':''))).join('')}</div>
-    </details><hr><small>${esc(x.source)}　${esc(x.day)}　${source}</small>`)
+    <hr><div class="actions opinions">${feedback.map((v,i)=>action('rate'+i,v,x.id,'quiet'+(x.feedback===ratings[i]?' chosen':''))).join('')}</div>
+    <hr><small>${esc(x.source)}　${esc(x.day)}　${source}</small>`)
+}
+const ratings=['喜欢','收获','没兴趣','太啰嗦','不喜欢文风'];
+async function rate(id,value,undo=false){
+  const old=byId[id].feedback||'';
+  await api('/works/'+id+'/state',{feedback:value});
+  panel.close();round=0;
+  await refresh();draw();
+  const current=byId[id];
+  if(!$('#reader').hidden){
+    for(const b of document.querySelectorAll('#reader button[data-do^="rate"]')){
+      b.setAttribute('aria-pressed',String(ratings[Number(b.dataset.do.slice(-1))]===current.feedback))
+    }
+  }
+  const message=undo?'已撤销':!value?'已取消反馈':current.dismissed?'已从推荐移除':'已更新推荐';
+  warn(message,undo?null:()=>rate(id,old,true))
 }
 async function handle(el){
   const {do:op,id}=el.dataset,x=byId[id];
@@ -294,7 +322,7 @@ async function handle(el){
   if(op==='detail')return detail(x);
   if(op==='import')return $('#pick').click();
   if(op==='filter')return visit(pageLink(1,id,'全部'));
-  if(op==='topic')return visit(pageLink(1,'全部',id));
+  if(op==='topic')return visit(pageLink(1,'全部',id==='推荐'?'全部':id));
   if(op==='read'||op==='sample'){
     panel.close();await refresh();
     return openReader({...byId[id],title:displayTitle(byId[id])},op==='sample',api,warn,async()=>{await refresh();draw()})
@@ -306,9 +334,12 @@ async function handle(el){
     external=data.ids||[data.id];notice=op==='wish'?'已加入想读':data.failed?'部分来源连接失败':'已查公开书目';
     await refresh();return results()
   }
-  if(['favorite','finished','want'].includes(op)||op.startsWith('rate')){
-    const val=['喜欢','收获','没兴趣','太啰嗦','不喜欢文风'][Number(op.slice(-1))];
-    await api('/works/'+id+'/state',op.startsWith('rate')?{feedback:x.feedback===val?'':val}:{[op]:!x[op]});
+  if(op.startsWith('rate')){
+    const val=ratings[Number(op.slice(-1))];
+    return rate(id,x.feedback===val?'':val)
+  }
+  if(['favorite','finished','want'].includes(op)){
+    await api('/works/'+id+'/state',{[op]:!x[op]});
     await refresh();draw();detail(byId[id])
   }
 }
