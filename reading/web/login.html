@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>登录 · 若呓阅读</title><link rel="icon" href="/static/mark.svg">
-<link rel="stylesheet" href="/static/site.css"><script defer src="/static/login.js"></script></head>
+<link rel="stylesheet" href="/static/site.css"><script type="module" src="/static/login.js"></script></head>
 <body class="entry"><main class="login">
   <img src="/static/mark.svg" alt="" width="54" height="54">
-  <h1>若呓阅读</h1><p>回到你的书架，接着上次读。</p>
+  <h1>若呓阅读</h1><p>私人图书馆</p>
   <a class="btn" href="/auth/google">使用 Google 登录</a>
   <div class="line">或使用家庭密钥</div>
-  <form><input type="password" autocomplete="current-password" placeholder="Homeserver 密钥" required maxlength="1024" aria-label="家庭密钥">
+  <form><input type="password" autocomplete="current-password" placeholder="家庭密钥" required maxlength="1024" aria-label="家庭密钥">
   <button class="secondary">登录</button></form><p id="error" role="alert"></p>
 </main></body></html>

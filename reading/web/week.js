@@ -7,12 +7,6 @@ const stories={
   life:['一眼看出它在走，靠的是什么？','理查德·盖伊在观察不断演化的方格时发现了滑翔机。把每一轮拆开看，移动的其实是图案。','LifeWiki','https://conwaylife.com/wiki/Glider'],
   vote:['每个人都知道自己想要什么，集体却能绕圈','多数人可以同时更喜欢甲胜过乙、乙胜过丙、丙胜过甲。主持人决定哪两项先表决时，也可能决定结果。','斯坦福哲学百科','https://plato.stanford.edu/archives/sum2012/entries/voting-methods/']
 };
-const idea={
-  time:'拿一件你最近自动化的事，把复核、偶尔返工的时间也算进去。然后把空白工具发给另一个做同样工作的人，看看你们差在哪里。',
-  life:'把轮数从 0 推到 4，再拿走起点的一格。可以把它做成一个会随房间明暗改变图案的桌面灯。',
-  road:'比较封闭、限流和全开。给通勤群做班车路线投票时，除了平均用时，再列出要多坐多久的那群人。',
-  vote:'替换最后参加表决的方案。下次朋友选旅行地，可以给大家做一个提前检查投票顺序会不会影响结果的小工具。'
-};
 const external='target="_blank" rel="noopener noreferrer"';
 const prefKey='reading:film-edition';
 
@@ -25,23 +19,20 @@ function positions(weekly){
   });
 }
 
-export function teaser(weekly){
-  if(!weekly)return '';
-  const [theme,title]=labs[weekly.lab];
-  return `<a href="#week" class="week-link"><span><span class="eyebrow">本周探索 · ${theme}</span>
-    <h3>${title}</h3></span><span class="week-go">动手试试 · 看本周 5 部片 →</span></a>`;
+export function weeklyPage(weekly,films){
+  const head=`<div class="head supplement"><h1>每周副刊</h1><small>${weekly.week.replaceAll('-','.')} 起</small></div>
+    <nav class="sections" aria-label="副刊栏目">
+      <a href="/weekly" ${films?'':'aria-current="page"'}>互动专题</a>
+      <a href="/weekly/films" ${films?'aria-current="page"':''}>本周片单</a>
+    </nav>`;
+  if(films)return head+`<div class="film-label"><small>每周一更新 · 5 部影视</small>
+    <a id="film-home" ${external}>Seerr 选片 ↗</a></div>
+    <div id="films"></div><small>TMDb 评分采自 2026 年 12 月 14 日。换片仅在本机保留一周。</small>`;
+  return head+`<div id="week-switch" class="filters" role="group" aria-label="选择实验"></div>
+    <section class="week-spread"><div id="week-lab"></div><aside class="week-notes" id="week-notes"></aside></section>`;
 }
 
-export function weeklyPage(){
-  return `<div class="head"><h1>本周探索</h1><a href="#home" class="muted">回到今日 →</a></div>
-    <div id="week-switch" class="actions" role="group" aria-label="选择实验"></div>
-    <section class="week-spread"><div id="week-lab"></div><div class="week-notes" id="week-notes"></div></section>
-    <div class="head sub"><h2>这周看什么</h2><a id="film-home" ${external}>打开 Seerr ↗</a></div>
-    <p class="muted">每周一换片。四部熟悉的题材，加一部新尝试。点片名查看详情，订阅由你决定。</p>
-    <div id="films"></div><small>TMDB 评分取自 2026 年 12 月 14 日，入选时至少 200 人评价。换片只记在这台设备上，当周有效。</small>`;
-}
-
-export function mountWeek(root,weekly,articles,row,esc){
+function filmList(root,weekly,esc){
   const el=s=>root.querySelector(s), index=positions(weekly);
   const seerr=weekly.seerr;
   el('#film-home').href=seerr;
@@ -65,6 +56,11 @@ export function mountWeek(root,weekly,articles,row,esc){
     };
     films.appendChild(area);
   });
+}
+
+export function mountWeek(root,weekly,articles,row,esc,films){
+  if(films)return filmList(root,weekly,esc);
+  const el=s=>root.querySelector(s);
   const switches=el('#week-switch');
   const keys=[weekly.lab,...Object.keys(labs).filter(key=>key!==weekly.lab)];
   for(const key of keys){
@@ -75,7 +71,7 @@ export function mountWeek(root,weekly,articles,row,esc){
   function show(key){
     for(const b of switches.children){
       const selected=b.dataset.lab===key;
-      b.className=selected?'':'secondary';
+      b.className='quiet';
       b.setAttribute('aria-pressed',String(selected));
     }
     mountLab(el('#week-lab'),key);
@@ -85,12 +81,10 @@ export function mountWeek(root,weekly,articles,row,esc){
       vote:/选举|投票|表决|集体决策|社区治理|公共决策/,
       life:/人工生命|仿生|机器人|演化|涌现|元胞自动机/}[key];
     const match=articles.find(x=>x.kind==='article'&&x.suggestible&&related.test(x.title+' '+x.excerpt));
-    el('#week-notes').innerHTML=`<article><span class="eyebrow">顺着读下去</span><h3>${title}</h3>
+    el('#week-notes').innerHTML=`<article><span class="eyebrow">相关阅读</span><h3>${title}</h3>
       <p>${summary}</p><a class="note-origin" href="${href}" ${external}>${label} · 英文原文 ↗</a>
-      ${match?'<h4>家里也有一篇</h4>'+row(match):''}</article>
-      <article><span class="eyebrow">给别人试试</span><p>${idea[key]}</p>
-      <a class="btn secondary" href="/api/v1/labs/${key}/download" download>下载离线小工具 ↓</a>
-      <small>单个 HTML 文件，使用默认示例，不含你的输入和书架。</small></article>`;
+      ${match?'<h4>站内文章</h4>'+row(match):''}</article>
+      <a class="note-origin" href="/api/v1/labs/${key}/download" download>下载这个实验（HTML）</a>`;
   }
   show(weekly.lab);
 }

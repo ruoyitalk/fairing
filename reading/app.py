@@ -91,6 +91,12 @@ def book_client(req:Request):
 
 
 @app.get('/')
+@app.get('/shelf')
+@app.get('/articles')
+@app.get('/search')
+@app.get('/requests')
+@app.get('/weekly')
+@app.get('/weekly/films')
 def home(req:Request):
     return FileResponse(PUBLIC/('index.html' if req.session.get('reader') else 'login.html'))
 
@@ -185,14 +191,15 @@ api=APIRouter(prefix='/api/v1',dependencies=[Depends(viewer)])
 def library():
     items=store.catalogue()
     day=store.today()
-    selected=recommend(items, day)
+    order=[]
+    selected=recommend(items, day, reading_order=order)
     with store.db() as c:
         feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
     for item in items:
         item['excerpt']=item['excerpt'][:145]
     weekly=edition(day)
     weekly['seerr']='https://movie.'+urlsplit(ORIGIN).hostname
-    return {'items':items,'picks':selected,'today':day,'sources':feeds,'weekly':weekly}
+    return {'items':items,'picks':selected,'readingOrder':order,'today':day,'sources':feeds,'weekly':weekly}
 
 
 @api.get('/labs/{key}/download')

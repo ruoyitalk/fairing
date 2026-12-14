@@ -47,10 +47,15 @@ def run(readonly=True):
     assert requests.get(local+'/api/v1/requests').status_code==401
     a=session()
     assert '若呓阅读' in a.get(base+'/').content.decode()
-    for f in ['site.css','home.js','reader.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
+    for page in ['/shelf?filter=书籍&page=2','/articles?page=2','/search','/requests','/weekly','/weekly/films']:
+        view=a.get(base+page)
+        assert view.status_code==200 and '/static/home.js' in view.text and 'href="/weekly"' in view.text
+    print('protected library, article, search, request and supplement routes verified')
+    for f in ['site.css','home.js','routes.js','reader.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
         r=a.get(base+'/static/'+f)
         assert r.status_code==200 and len(r.content)>500,(f,r.status_code)
     data=a.get(base+'/api/v1/library').json()
+    assert set(data['readingOrder'])=={i['id'] for i in data['items'] if i['suggestible']}
     weekly=data['weekly']
     assert len(weekly['films'])==5 and weekly['lab'] in ('time','life','vote','road')
     assert all(row['choices'] for row in weekly['films'])

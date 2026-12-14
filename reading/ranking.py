@@ -42,7 +42,7 @@ def features(d):
     return d
 
 
-def recommend(items,date=None):
+def recommend(items,date=None,*,reading_order=None):
     date=date or today()
     pref=Counter()
     styles=Counter()
@@ -75,6 +75,8 @@ def recommend(items,date=None):
                               and not d['dismissed'] and not BLOCK.search(d['title']))
     pool=[d for d in items if d['suggestible']]
     pool.sort(key=rank,reverse=True)
+    if reading_order is not None:
+        reading_order.extend(x['id'] for x in pool)
     chosen=[]
     def choose(candidates,reason):
         for d in candidates:
