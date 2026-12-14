@@ -54,3 +54,30 @@ test('the feature and the films are separate page bodies',()=>{
   assert.doesNotMatch(weeklyPage(issue,true),/id="week-switch"/);
   for(const side of [true,false])assert.match(weeklyPage(issue,side),/href="\/weekly\/films"/)
 });
+
+import {displayTitle} from '../reading/web/routes.js';
+import {passageRange,textParts} from '../reading/web/passage.js';
+
+test('narrow rows rotate in threes and keep full titles for details',()=>{
+  const title='桥下人家（来自不同城市的五个年轻人在大城市生活的纪实故事）';
+  const books=[title,'桥下人家','集市（第二卷）','云上','清晨','木头','车站'].map(title=>({title,kind:'book',suggestible:true}));
+  assert.equal(displayTitle(books[0]),'桥下人家');
+  assert.equal(books[0].title,title);
+  assert.equal(displayTitle({kind:'article',title}),title);
+  assert.equal(displayTitle(books[2]),books[2].title);
+  assert.deepEqual(frontPage([],books,0,3).books,[books[0],books[2],books[3]]);
+  assert.deepEqual(frontPage([],books,1,3).books,books.slice(4))
+});
+
+test('selection spans paragraphs and sends character offsets, not UTF-16 offsets',()=>{
+  const body='☀️🌤\n\nHello 😊.\nNext line\n\n第二段';
+  const parts=textParts(body);
+  assert.equal(parts.length,3);
+  assert.equal(parts[1].text,'Hello 😊.\nNext line');
+  const range=passageRange(body,parts[1].offset,parts[2].offset+2);
+  assert.equal(range.piece,'Hello 😊.\nNext line\n\n第二');
+  assert.equal(Array.from(body).slice(range.start,range.end).join(''),range.piece);
+  assert.equal(passageRange('🌷'.repeat(1600),0,3200).end,1600);
+  assert.throws(()=>passageRange('a'.repeat(1601),0,1601),/1600/);
+  assert.throws(()=>passageRange(body,0,0))
+});

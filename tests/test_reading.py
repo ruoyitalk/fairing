@@ -219,3 +219,69 @@ def test_library_pages_and_ranked_catalogue(instance):
     data=signed.get('/api/v1/library').json()
     assert set(data['readingOrder'])=={i['id'] for i in data['items'] if i['suggestible']}
     assert set(data['picks']) <= set(data['readingOrder'])
+
+
+def test_public_passage_and_cache(instance, monkeypatch):
+    from reading import translation
+    received=[]
+    monkeypatch.setattr(translation.translator,'translation_available',lambda: True)
+    monkeypatch.setattr(translation.translator,'_call_gateway',lambda prompt: received.append(prompt) or '有十七扇窗。')
+    source='https://aeon.co/essays/sample'
+    text='🪟 Hidden. There are 17 windows. Unselected.'+'x'*1700
+    key=store.uid(source)
+    with store.db() as c:
+        store.upsert(c,dict(id=key,kind='article',fmt='text',url=source,source='Aeon',
+                            title='Test article',body=text,units=1))
+    client=browser(instance)
+    route='/api/v1/works/'+key
+    data=client.get(route+'/read').json()
+    start,end=text.index('There'),text.index(' Unselected')
+    req=dict(unit=0,start=start,end=end,revision=data['publicRevision'])
+    endpoint=route+'/translation'
+    assert not received
+    assert TestClient(instance,base_url=ORIGIN,headers=HEADERS).post(endpoint,json=req).status_code==401
+    for patch,status in [({'text':'test'},422),({'start':'2'},422),({'end':start},400),
+                         ({'end':start+1601},400),({'unit':1},404),({'end':len(text)+1},400),
+                         ({'revision':'0'*64},409)]:
+        assert client.post(endpoint,json={**req,**patch}).status_code==status
+    assert not received
+    first=client.post(endpoint,json=req)
+    assert first.json()=={'translation':'有十七扇窗。','cached':False}
+    assert client.post(endpoint,json=req).json()['cached'] is True
+    assert len(received)==1 and received[0].endswith('"There are 17 windows."')
+    assert not any(v in received[0] for v in ('Hidden','Unselected','Test article',source))
+    for reply in ('','bad response'):
+        monkeypatch.setattr(translation.translator,'_call_gateway',lambda prompt:reply)
+        assert client.post(endpoint,json={**req,'start':0}).status_code==502
+    monkeypatch.setattr(translation.translator,'translation_available',lambda:False)
+    assert client.post(endpoint,json={**req,'start':0}).status_code==503
+    assert client.post(endpoint,json=req).json()['cached'] is True
+
+
+def test_private_and_unknown_text_stay_local(instance,monkeypatch):
+    from reading import translation
+    monkeypatch.setattr(translation.translator,'_call_gateway',lambda _:pytest.fail('unexpected call'))
+    client=browser(instance)
+    private=next(x['id'] for x in store.catalogue() if x['fmt']=='epub')
+    other='https://unknown.example/story'
+    rows=[dict(id=store.uid(other),kind='article',fmt='text',source='Aeon',url=other),
+          dict(id='0'*32,kind='article',fmt='text',source='Aeon',url='https://aeon.co/essays/sample'),
+          dict(id='1'*32,kind='book',fmt='text',source='手动导入',url='https://www.gutenberg.org/ebooks/13')]
+    with store.db() as c:
+        for row in rows:
+            store.upsert(c,dict(row,title='Test',body='Secret',units=1))
+    for key in [private]+[r['id'] for r in rows]:
+        path='/api/v1/works/'+key
+        data=client.get(path+'/read').json()
+        assert 'publicRevision' not in data
+        req=dict(unit=0,start=0,end=1,revision=translation.digest(data['text']))
+        assert client.post(path+'/translation',json=req).status_code==403
+    assert not (store.root()/'translations.sqlite').exists()
+    wiki=dict(sources.wiki_item('测试','Sample'),fmt='text')
+    assert translation.public_text(wiki)
+    assert not translation.public_text(dict(wiki,url=other))
+
+
+def test_inline_words_keep_spaces():
+    from reading.library import plain
+    assert plain('<p>Look <i>over</i> there.</p><p>回<b>家</b>了。</p>')=='Look over there.\n\n回家了。'

@@ -53,7 +53,7 @@ def plain(html):
     for tag in soup.select('script,style,svg,noscript,nav,iframe,footer,form'):
         tag.decompose()
     nodes = (soup.body or soup).find_all(['h1','h2','h3','h4','p','li','pre','blockquote'])
-    lines = [n.get_text('', strip=True) for n in nodes if not n.find(['p','li'])]
+    lines = [n.get_text('', strip=False).strip() for n in nodes if not n.find(['p','li'])]
     if not any(lines):
         lines = (soup.body or soup).get_text('\n',strip=True).splitlines()
     return '\n\n'.join(re.sub(r'\s+', ' ', s).strip() for s in lines if s.strip())

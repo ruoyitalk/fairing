@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from fairing.web_auth import read_secret, parse_allowed_emails, homeserver_key_matches
-from . import store, sources, orders, catalogue
+from . import store, sources, orders, catalogue, translation
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import recommend
@@ -309,9 +309,7 @@ def work(key):
         raise HTTPException(404,'未找到作品')
 
 
-@api.get('/works/{key}/read')
-def read(key:str,unit:int=0):
-    row=work(key)
+def text_unit(row,unit):
     if unit<0 or unit>=max(row['units'],1):
         raise HTTPException(404,'未找到该章节')
     if row['fmt']=='epub' and not row['body']:
@@ -321,6 +319,24 @@ def read(key:str,unit:int=0):
     if row['fmt']=='text':
         return {'toc':[row['title']],'text':row['body']}
     raise HTTPException(409,'该版本还没有可读正文')
+
+
+@api.get('/works/{key}/read')
+def read(key:str,unit:int=0):
+    row=work(key)
+    content=text_unit(row,unit)
+    if translation.public_text(row):
+        content['publicRevision']=translation.digest(content['text'])
+    return content
+
+
+@api.post('/works/{key}/translation')
+def translate_passage(key:str,request:translation.Passage):
+    row=work(key)
+    if not translation.public_text(row):
+        raise HTTPException(403,'私人藏书仅使用设备翻译')
+    content=text_unit(row,request.unit)
+    return translation.translate(content['text'],request)
 
 
 @api.get('/works/{key}/image')

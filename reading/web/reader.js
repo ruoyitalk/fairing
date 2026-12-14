@@ -1,3 +1,4 @@
+import {enableTranslation,textParts} from './passage.js';
 const $=s=>document.querySelector(s);
 const clamp=n=>Math.min(1,Math.max(0,n));
 let pdfjs;
@@ -16,13 +17,28 @@ export async function openReader(x,preview,api,warn,after) {
   let pdf,book,rendition,pending,seq=0,loaded=false,timeout,saveChain=Promise.resolve();
   const events=new AbortController(), signal=events.signal;
   host.innerHTML=`<div class="bar"><button class="quiet" id="exit">‹ 返回</button><strong></strong>
-    <button class="quiet" id="smaller">小</button><button class="quiet" id="larger">大</button>
-    <button id="night" class="quiet">明暗</button><button class="quiet" id="mode" hidden></button></div>
+    <button id="translate" class="quiet" hidden>翻译</button>
+    <button id="type" class="quiet" aria-label="阅读排版" title="阅读排版">Aa</button></div>
     <div id="scroll"></div><div class="bar end"><button class="quiet" id="prev">上一节</button>
-    <select aria-label="目录" id="toc"></select><small id="percent"></small><button class="quiet" id="next">下一节</button></div><div id="meter"></div>`;
+    <select aria-label="目录" id="toc"></select><small id="percent"></small><button class="quiet" id="next">下一节</button></div><div id="meter"></div>
+    <dialog id="type-dialog" aria-label="阅读排版"><div class="head"><h3>阅读排版</h3><button class="quiet dismiss">完成</button></div>
+      <div class="type-row"><button class="secondary" id="smaller">缩小</button><output id="font-size"></output><button class="secondary" id="larger">放大</button></div>
+      <div class="type-row"><button id="night" class="secondary">切换明暗</button><button class="secondary" id="mode" hidden></button></div>
+    </dialog>
+    <dialog id="translation" aria-label="翻译"><div class="head"><h3>翻译</h3><button class="quiet dismiss">关闭</button></div>
+      <p class="passage" dir="auto"></p><p class="translated" role="status"></p><small></small>
+      <div class="actions"><select aria-label="原文语言" hidden><option value="en">英语</option><option value="ja">日语</option>
+      <option value="ko">韩语</option><option value="de">德语</option><option value="es">西班牙语</option><option value="fr">法语</option></select>
+      <button class="do-translate">翻译成中文</button></div>
+    </dialog>`;
+  const background=document.querySelectorAll('body > header, body > main');
+  background.forEach(el=>el.inert=true);
   host.hidden=false;document.body.classList.add('reading');host.querySelector('strong').textContent=x.title;
   host.classList.toggle('night',localStorage.getItem('reading-night')==='yes');
   const sc=$('#scroll'), picker=$('#toc'), prev=$('#prev'),next=$('#next'),toggle=$('#mode');
+  const tools=$('#type-dialog'),setPassage=enableTranslation(host,sc,api,path,warn);
+  $('#type').onclick=()=>tools.showModal();
+  tools.querySelector('.dismiss').onclick=()=>tools.close();
   function showProgress(val){
     $('#meter').style.width=val+'%';$('#percent').textContent=preview?'试读':(Math.round(val)+'%')
   }
@@ -53,17 +69,19 @@ export async function openReader(x,preview,api,warn,after) {
     prev.textContent=paged?'上一页':'上一节';next.textContent=paged?'下一页':'下一节';
     prev.disabled=mode!=='epub'&&unit===0;next.disabled=mode!=='epub'&&unit>=total-1;
     picker.hidden=total<=1;
+    host.querySelector('.end').hidden=total<=1&&mode!=='epub';
     if(!picker.hidden&&picker.length!==total) {
       picker.replaceChildren(...Array.from({length:Math.min(12000,total)},(_,i)=>new Option(toc[i]||('第 '+(i+1)+' 页'),String(i))))
     }
     picker.value=String(unit);
     toggle.hidden=x.fmt!=='epub'||x.image_pages;toggle.textContent=mode==='epub'?'纯文':'原版';
-    $('#larger').hidden=$('#smaller').hidden=mode==='comic';
+    $('#smaller').parentElement.hidden=mode==='comic';
+    $('#font-size').textContent=mode==='pdf'?Math.round(font*5)+'%':font+' px';
   }
   async function display(i,offset=0){
     if(i<0||i>=total&&mode!=='pdf')return;
     const ticket=++seq;loaded=false;
-    unit=i;
+    unit=i;setPassage();
     sc.replaceChildren();sc.textContent='正在打开…';
     try {
       if(mode==='text'){
@@ -74,10 +92,18 @@ export async function openReader(x,preview,api,warn,after) {
         const content=document.createElement('article');content.id='prose';
         content.style.setProperty('--size',font+'px');
         const h=document.createElement('h2');h.textContent=toc[unit];content.append(h);
-        for(const line of (data.text||'本节没有可提取的文字，可切换原版或查看下一节。').split(/\n{2,}/)){
-          if(line===h.textContent)continue;
-          const p=document.createElement('p');p.textContent=line;content.append(p)
+        for(const {text,offset} of textParts(data.text)){
+          if(text.trim()===h.textContent.trim()||!text.trim())continue;
+          const p=document.createElement('p');
+          p.dataset.start=String(offset);
+          p.dir='auto';
+          p.textContent=text;content.append(p)
         }
+        if(content.children.length===1){
+          const empty=document.createElement('p');empty.textContent='本节没有文字，请翻到下一节或查看原版。';
+          content.append(empty)
+        }
+        setPassage(data.text,unit,data.publicRevision);
         sc.replaceChildren(content);
       }else if(mode==='pdf'){
         pdfjs??=await import('/static/vendor/pdf.min.mjs');
@@ -92,7 +118,7 @@ export async function openReader(x,preview,api,warn,after) {
         const scale=Math.min(width/viewport.width*Math.min(2,devicePixelRatio||1),Math.sqrt(12000000/viewport.width/viewport.height));
         const vp=pg.getViewport({scale});
         const canvas=document.createElement('canvas');canvas.width=vp.width;canvas.height=vp.height;
-        canvas.style.width=width+'px';canvas.style.maxWidth='none';
+        canvas.style.width=font*5+'%';canvas.style.maxWidth=890*font/20+'px';
         await pg.render({canvasContext:canvas.getContext('2d'),viewport:vp}).promise;
         if(ticket!==seq||!active)return;
         sc.replaceChildren(canvas);
@@ -101,12 +127,12 @@ export async function openReader(x,preview,api,warn,after) {
         img.src=prefix+'/image?page='+unit;await img.decode();if(ticket!==seq||!active)return;
         sc.replaceChildren(img)
       }
-      sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight);
-      loaded=true;nav();update(offset)
+      nav();sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight);
+      loaded=true;update(offset)
     }catch(e){if(active&&ticket===seq){sc.textContent='这一页未能打开，请重试或切换阅读模式。';nav();warn(e.message)}}
   }
   async function spread(cfi=''){
-    loaded=false;mode='epub';nav();
+    loaded=false;mode='epub';setPassage();nav();
     try{
       if(!window.JSZip)await dependency('/static/vendor/jszip.min.js');
       if(!window.ePub)await dependency('/static/vendor/epub.min.js');
@@ -136,13 +162,18 @@ export async function openReader(x,preview,api,warn,after) {
   next.onclick=()=>mode==='epub'?rendition?.next():jump(unit+1);
   picker.onchange=()=>jump(Number(picker.value));
   toggle.onclick=()=>{
+    tools.close();
     if(mode==='epub'){mode='text';book?.destroy();book=null;display(unit)}
     else{spread()}
   };
   function resize(diff){
-    font=Math.min(32,Math.max(15,font+diff));localStorage.setItem('reading-size',String(font));
+    font=Math.min(32,Math.max(15,font+diff));nav();localStorage.setItem('reading-size',String(font));
     if(mode==='epub')rendition?.themes.fontSize(font+'px');
-    else if(loaded)display(unit,fraction())
+    else if(mode==='text'&&loaded&&$('#prose')){
+      const offset=fraction();
+      $('#prose').style.setProperty('--size',font+'px');
+      sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight)
+    }else if(loaded)display(unit,fraction())
   }
   $('#smaller').onclick=()=>resize(-2);$('#larger').onclick=()=>resize(2);
   $('#night').onclick=()=>{
@@ -155,17 +186,19 @@ export async function openReader(x,preview,api,warn,after) {
     if(!active)return;
     await flush();
     if(pending&&!window.confirm('当前位置未同步，仍然退出吗？'))return;
-    active=false;events.abort();book?.destroy();pdf?.destroy();host.hidden=true;host.replaceChildren();
+    active=false;setPassage();events.abort();book?.destroy();pdf?.destroy();host.hidden=true;host.replaceChildren();
+    background.forEach(el=>el.inert=false);
     document.body.classList.remove('reading');await after()
   }
   $('#exit').onclick=leave;
   document.addEventListener('keydown',e=>{
+    if(host.querySelector('dialog[open]'))return;
     if(e.key==='Escape')leave();
     if(e.target===picker)return;
     if(e.key==='ArrowRight')next.click();
     if(e.key==='ArrowLeft')prev.click()
   },{signal});
-  window.addEventListener('hashchange',leave,{signal});
+  window.addEventListener('popstate',leave,{signal});
   if(mode==='epub')await spread(x.position?.cfi);
   else await display(unit,preview?0:x.position?.offset||0)
 }

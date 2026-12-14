@@ -52,7 +52,8 @@ def test_queue_e2e_matching_dedup_and_cancel(queue,monkeypatch):
     assert orders.process_one(threading.Event())
     key=orders.active()[0]['work']
     assert orders.active()[0]['status']=='ready'
-    assert '小旅店' in a.get('/api/v1/works/'+key+'/read').json()['text']
+    content=a.get('/api/v1/works/'+key+'/read').json()
+    assert '小旅店' in content['text'] and 'publicRevision' in content
     assert a.post('/api/v1/requests',json={'title':'三国演义'}).status_code==202
     assert orders.process_one(threading.Event())
     assert len(list(store.imports().iterdir()))==1

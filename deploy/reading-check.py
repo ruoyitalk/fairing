@@ -51,7 +51,7 @@ def run(readonly=True):
         view=a.get(base+page)
         assert view.status_code==200 and '/static/home.js' in view.text and 'href="/weekly"' in view.text
     print('protected library, article, search, request and supplement routes verified')
-    for f in ['site.css','home.js','routes.js','reader.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
+    for f in ['site.css','home.js','routes.js','reader.js','passage.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
         r=a.get(base+'/static/'+f)
         assert r.status_code==200 and len(r.content)>500,(f,r.status_code)
     data=a.get(base+'/api/v1/library').json()

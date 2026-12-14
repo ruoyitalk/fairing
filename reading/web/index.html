@@ -13,16 +13,25 @@
 <body>
 <header class="top">
   <div class="masthead">
-    <a class="logo" href="/"><img src="/static/mark.svg" alt="">若呓阅读</a>
+    <a class="logo" href="/">若呓阅读</a>
     <nav aria-label="主导航">
-      <a href="/">推荐</a><a href="/shelf">书架</a><a href="/articles">文章</a><a href="/search">找书</a><a href="/weekly">副刊</a>
+      <a href="/">首页</a><a href="/shelf">书架</a><a href="/articles">文章</a>
     </nav>
     <div class="tools">
-      <a href="/requests" id="orders-link"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v11m-4-4 4 4 4-4M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>我的请求<span id="waiting" hidden></span></a>
-      <button class="quiet" aria-label="设置" title="设置" data-do="options"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg></button>
+      <a href="/search" aria-label="找书和漫画" title="找书和漫画"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></a>
+      <button class="quiet" aria-label="更多" title="更多" data-do="options"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3"/></svg><span id="waiting" hidden></span></button>
     </div>
   </div>
 </header>
+<template id="options">
+  <div class="menu">
+    <a href="/requests">我的请求</a>
+    <a href="/weekly">副刊</a>
+    <button data-do="import">导入书籍或漫画</button>
+    <button data-do="sources">内容来源</button>
+    <button data-do="logout">退出登录</button>
+  </div>
+</template>
 <main id="app"><p class="empty">正在加载…</p></main>
 <dialog id="panel" aria-label="内容详情"></dialog>
 <section id="reader" hidden aria-label="阅读器"></section>
