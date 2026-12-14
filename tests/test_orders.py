@@ -126,9 +126,43 @@ def test_wrong_version_and_unknown_url_are_not_imported(queue,monkeypatch):
 
 
 def test_ambiguous_editions_require_user_selection(queue):
-    _,rows=queue
+    client,rows=queue
     populate(catalogue.item('pg','132','三國志演義','不同作者','中文',2))
     orders.submit(orders.wanted('三国演义','book'))
     orders.process_one(threading.Event())
     assert orders.active()[0]['status']=='choose'
     assert not list(store.imports().iterdir())
+    prior=orders.active()[0]['id']
+    with pytest.raises(KeyError):
+        orders.submit(rows[1],prior)
+    assert orders.active()[0]['status']=='choose'
+    matches=client.post('/api/v1/catalogue',json={'q':'三国演义','exact':True}).json()['results']
+    assert len(matches)==2
+    response=client.post('/api/v1/requests',json={'edition':rows[0]['id'],'resolves':prior})
+    assert response.status_code==202
+    assert [(o['id'],o['status']) for o in orders.active()]==[(rows[0]['id'],'queued')]
+
+
+
+@pytest.mark.parametrize("sizes,accepted",[
+    ([(1200,1400),(1200,1660),(1200,24)],True),
+    ([(1200,1400),(1200,24),(1200,1660)],False),
+    ([(1200,1400),(1200,1660),(600,24)],False),
+    ([(1200,1400),(1200,1660),(1200,1)],False),
+])
+def test_numbered_final_strip_only(queue,monkeypatch,tmp_path,sizes,accepted):
+    _,rows=queue
+    def img(index,*a):
+        buf=io.BytesIO()
+        Image.new('RGB',sizes[index],'white').save(buf,'JPEG')
+        return buf.getvalue()
+    monkeypatch.setattr(download,'small',img)
+    monkeypatch.setattr(download,'comic_pages',lambda *args: (list(range(3)), ''))
+    path=tmp_path/'comic.cbz'
+    if not accepted:
+        with pytest.raises(ValueError,match='Invalid page'):
+            download.comic(rows[1],path,lambda:None)
+        return
+    download.comic(rows[1],path,lambda:None)
+    with ZipFile(path) as z:
+        assert Image.open(io.BytesIO(z.read('003.jpg'))).size==(1200,24)

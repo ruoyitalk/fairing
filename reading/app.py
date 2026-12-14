@@ -208,6 +208,7 @@ def download_lab(key:str):
 
 
 class CatalogueQuery(BaseModel):
+    exact:bool=False
     q:str=Field(default='',max_length=160)
     kind:Literal['','book','comic']=''
     origin:Literal['','pg','pepper','xkcd','ia']=''
@@ -216,12 +217,13 @@ class CatalogueQuery(BaseModel):
 
 @api.post('/catalogue')
 def catalogue_search(query:CatalogueQuery):
-    editions=catalogue.find(query.q,query.kind,query.origin,query.offset,limit=19)
+    editions=catalogue.find(query.q,query.kind,query.origin,query.offset,limit=19,exact=query.exact)
     return {'results':[catalogue.public(row) for row in editions[:18]],
             'more':len(editions)>18,'counts':catalogue.stats()}
 
 
 class Selection(BaseModel):
+    resolves:str=Field(default='',pattern='^([a-f0-9]{32})?$')
     edition:str=Field(default='',pattern='^([a-f0-9]{32})?$')
     work:str=Field(default='',pattern='^([a-f0-9]{32})?$')
     title:str=Field(default='',max_length=160)
@@ -244,7 +246,9 @@ def request_work(choice:Selection):
             row=orders.wanted(source['title'],source['kind'],source['author'],source['id'])
         else:
             row=orders.wanted(choice.title,choice.kind)
-        return orders.submit(row)
+        return orders.submit(row,choice.resolves)
+    except KeyError:
+        raise HTTPException(409,'原请求或版本已变化，请重新选择')
     except ValueError:
         raise HTTPException(400,'请输入有效标题')
 

@@ -83,7 +83,7 @@ function discover(){
     grid(data.filter(x=>topic==='全部'||x.topic===topic).sort((a,b)=>Number(b.ready)-Number(a.ready)||b.day.localeCompare(a.day)))
 }
 let requests=[], editions=[], moreEditions=false, lookupSeq=0, orderSeq=0;
-let catalogueKind='', catalogueOrigin='', inputTimer, pollTimer;
+let catalogueKind='', catalogueOrigin='', resolving='', inputTimer, pollTimer;
 const requestsLink=()=>`<a class="order-link" href="#requests">我的请求${waiting()?`（${waiting()}）`:''} →</a>`;
 const waiting=()=>requests.filter(x=>x.status!=='ready').length;
 const outlet=()=>`<div class="request-strip"><a href="#search"><strong>找书和漫画</strong><small>选定版本，自动下载到家里</small></a>${requestsLink()}</div>`;
@@ -102,6 +102,7 @@ function requestPage(){
     </article>`).join('')+'</div>':'<p class="empty">还没有请求。<a href="#search">去找一本想看的书 →</a></p>')
 }
 function offer(d){
+  if(resolving)return action('order','选这个版本',d.id,'');
   const req=keyById(d.id);
   const owned=items.find(i=>i.ready&&i.url===d.url);
   if(owned||req?.status==='ready')return action('read','打开阅读',owned?.id||req.work,'');
@@ -110,7 +111,7 @@ function offer(d){
 }
 function drawEditions(){
   const el=$('#editions');if(!el)return;
-  const active=Boolean(query.trim());
+  const active=!resolving&&Boolean(query.trim());
   const exact=active?`<div class="request-title"><small>没找到想要的版本？可以留下书名，系统会每天在已接入的目录中查找。</small><div class="actions">
     ${catalogueKind!=='comic'?action('title-book','按书名请求'):''}${catalogueKind!=='book'?action('title-comic','按漫画名请求'):''}</div></div>`:'';
   el.innerHTML=(editions.length?'<div class="grid market">'+editions.map(d=>`<article class="card">
@@ -123,7 +124,7 @@ async function loadEditions(append=false){
   const tag=++lookupSeq;
   const q=query.trim(),offset=append?editions.length:0;
   try{
-    const data=await api('/catalogue',{q,kind:catalogueKind,origin:catalogueOrigin,offset});
+    const data=await api('/catalogue',{q,kind:catalogueKind,origin:catalogueOrigin,offset,exact:Boolean(resolving)});
     if(tag!==lookupSeq||page!=='search'||!$('#editions'))return;
     editions=append?[...editions,...data.results]:data.results;moreEditions=data.more;
     drawEditions()
@@ -180,6 +181,7 @@ async function requestEdition(body){
 }
 function draw(){
   const next=location.hash.slice(1)||'home';
+  if(next!=='search')resolving='';
   if(next!==page){page=next;filter=topic='全部';count=18;window.scrollTo(0,0)}
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('current',a.hash==='#'+page));
   if(page==='week'&&weekly){
@@ -205,16 +207,16 @@ function detail(x){
 }
 async function handle(el){
   const {do:op,id}=el.dataset,x=byId[id];
-  if(op==='order')return requestEdition({edition:id});
+  if(op==='order')return requestEdition({edition:id,resolves:resolving});
   if(op==='order-work')return requestEdition({work:id});
   if(op==='title-book'||op==='title-comic')return requestEdition({title:query.trim(),kind:op==='title-book'?'book':'comic'});
   if(op==='cancel-request'||op==='retry'){
     await api('/requests/'+id+'/'+(op==='retry'?'retry':'cancel'),{});await updateOrders();return
   }
   if(op==='choose'){
-    const o=keyById(id);query=o.title;catalogueKind=o.kind;catalogueOrigin='';external=[];notice='';location.hash='search';return
+    const o=keyById(id);resolving=id;query=o.title;catalogueKind=o.kind;catalogueOrigin='';external=[];notice='';location.hash='search';return
   }
-  if(op==='edition-type'){catalogueKind={'全部':'','书籍':'book','漫画':'comic'}[id];catalogueOrigin='';return results()}
+  if(op==='edition-type'){resolving='';catalogueKind={'全部':'','书籍':'book','漫画':'comic'}[id];catalogueOrigin='';return results()}
   if(op==='edition-source'){catalogueOrigin={'全部来源':'','古腾堡计划':'pg','小辣椒与萝卜头':'pepper',xkcd:'xkcd','早期漫画':'ia'}[id];return results()}
   if(op==='next-editions'||op==='catalogue-reload')return loadEditions(op==='next-editions');
   if(op==='close')return panel.close();
@@ -261,7 +263,7 @@ $('#pick').onchange=async e=>{
   try{const r=await api('/import',data);await refresh();draw();detail(byId[r.id]);if(r.duplicate)warn('相同文件已在书库，已保留原进度。')}
   catch(err){warn(err.message)}finally{e.target.value=''}
 };
-root.addEventListener('input',e=>{if(e.target.id==='query'){query=e.target.value;notice='';external=[];count=18;results()}});
+root.addEventListener('input',e=>{if(e.target.id==='query'){resolving='';query=e.target.value;notice='';external=[];count=18;results()}});
 root.addEventListener('submit',e=>{e.preventDefault();$('#query')?.blur();results()});
 window.addEventListener('hashchange',()=>{panel.close();draw();updateOrders().catch(()=>{})});
 document.addEventListener('visibilitychange',()=>{

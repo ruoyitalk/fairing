@@ -48,11 +48,22 @@ def wanted(title,kind,author='',work=''):
                 title=title,author=author,kind=kind,work=work)
 
 
-def submit(selected):
+def submit(selected,replace=''):
     key=selected['id']
     now=int(time.time())
     with store.db() as c:
         c.execute('BEGIN IMMEDIATE')
+        if replace:
+            prior=c.execute("SELECT selection FROM reading_requests WHERE id=? AND status='choose'",
+                            (replace,)).fetchone()
+            if not prior or not selected.get('origin'):
+                raise KeyError()
+            wanted=json.loads(prior[0])
+            if (selected['kind']!=wanted['kind'] or
+                    catalogue.normalized(wanted['title']) not in (selected['exact'],selected['alias'])):
+                raise KeyError()
+            c.execute("UPDATE reading_requests SET status='cancelled',updated=? WHERE id=?",(now,replace))
+            selected=dict(selected,work=wanted.get('work',''))
         old=c.execute('SELECT * FROM reading_requests WHERE id=?',(key,)).fetchone()
         if old and old['status']!='cancelled':
             return as_client(old)

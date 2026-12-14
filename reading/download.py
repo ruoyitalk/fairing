@@ -129,6 +129,7 @@ def comic_pages(row,check):
 def comic(row,path,check):
     urls,caption=comic_pages(row,check)
     remaining=LIMIT
+    previous_width=None
     info=public(row)
     with ZipFile(path,'w',compression=ZIP_STORED) as z:
         for i,url in enumerate(urls,1):
@@ -136,9 +137,14 @@ def comic(row,path,check):
             remaining-=len(data)
             with Image.open(io.BytesIO(data)) as img:
                 ext={'JPEG':'jpg','PNG':'png','WEBP':'webp','GIF':'gif'}.get(img.format)
-                if not ext or img.width*img.height>32_000_000 or min(img.size)<70:
+                # Pepper&Carrot numbers a full-width closing strip as the last
+                # page (e.g. episode 1, 1200 by 24). Keep it in the original order.
+                strip=(row['origin']=='pepper' and i==len(urls) and i>=3
+                       and img.width==previous_width and img.width>=600 and img.height>=16)
+                if not ext or img.width*img.height>32_000_000 or (min(img.size)<70 and not strip):
                     raise ValueError('Invalid page')
                 img.load()
+                previous_width=img.width
             z.writestr(f'{i:03}.{ext}',data)
         z.writestr('credits.txt','\n'.join((row['title'],row['author'],info['source'],info['url'],caption)))
     return caption

@@ -155,6 +155,31 @@ def install(c,origin,raw):
     return len(rows)
 
 
+def fetch_index(url):
+    raw=bytearray()
+    with requests.get(url,stream=True,timeout=(6,35),headers=AGENT,allow_redirects=False) as r:
+        if r.status_code!=200:
+            raise ValueError('Public catalogue not available')
+        for chunk in r.iter_content(65536):
+            raw.extend(chunk)
+            if len(raw)>15_000_000:
+                raise ValueError('Oversize index')
+    return bytes(raw)
+
+
+def prepare(dest):
+    """Prepare an offline bundle of public metadata before building an image."""
+    from tempfile import TemporaryDirectory
+    dest.mkdir(parents=True,exist_ok=True)
+    with TemporaryDirectory(dir=dest) as temp:
+        inputs=Path(temp)
+        for name,url in SOURCES.values():
+            (inputs/name).write_bytes(fetch_index(url))
+        build(inputs,inputs/'checked.sqlite')
+        for name,_ in SOURCES.values():
+            (inputs/name).replace(dest/name)
+
+
 def refresh():
     ensure()
     for origin,(_,url) in SOURCES.items():
@@ -163,16 +188,9 @@ def refresh():
         if row and time.time()-row[0]<(7 if origin=='pg' else 1)*86400:
             continue
         try:
-            raw=bytearray()
-            with requests.get(url,stream=True,timeout=(6,35),headers=AGENT,allow_redirects=False) as r:
-                if r.status_code!=200:
-                    raise ValueError('Public catalogue not available')
-                for chunk in r.iter_content(65536):
-                    raw.extend(chunk)
-                    if len(raw)>15_000_000:
-                        raise ValueError('Oversize index')
+            raw=fetch_index(url)
             with database() as c:
-                install(c,origin,bytes(raw))
+                install(c,origin,raw)
         except Exception as exc:
             logging.warning('Retained previous %s catalogue (%s)',origin,type(exc).__name__)
 
@@ -226,4 +244,7 @@ def build(inputs,output):
 
 
 if __name__=='__main__':
-    build(Path(sys.argv[1]),Path(sys.argv[2]))
+    if sys.argv[1]=='--prepare':
+        prepare(Path(sys.argv[2]))
+    else:
+        build(Path(sys.argv[1]),Path(sys.argv[2]))
