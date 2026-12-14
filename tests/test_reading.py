@@ -139,3 +139,24 @@ def test_discovery_is_local_and_explainable(instance):
 def test_public_list_parsing():
     raw=b'<script type="application/ld+json">{"itemListElement":[{"url":"https://www.thepaper.cn/newsDetail_forward_102","name":"title","datePublished":"2026-01-01"}]}</script>'
     assert sources.paper_entries(raw)==[('https://www.thepaper.cn/newsDetail_forward_102','title','2026-01-01')]
+
+
+def test_scanned_epub_follows_mixed_html_and_svg_order(instance):
+    data=io.BytesIO()
+    with ZipFile(data,'w') as z:
+        z.writestr('META-INF/container.xml','<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
+        z.writestr('book.opf','<package><manifest><item id="one" href="text/a.xhtml"/></manifest><spine><itemref idref="one"/></spine></package>')
+        z.writestr('text/a.xhtml','<body><img src="../z.png"/><svg><image xlink:href="../a.png"/></svg><img src="https://example.org/unrelated.png"/></body>')
+        for name,color in [('a.png','white'),('z.png','black')]:
+            img=io.BytesIO()
+            Image.new('RGB',(20,20),color).save(img,'PNG')
+            z.writestr(name,img.getvalue())
+    a=browser(instance)
+    key=a.post('/api/v1/import',files={'file':('图书.epub',data.getvalue())}).json()['id']
+    item=next(x for x in a.get('/api/v1/library').json()['items'] if x['id']==key)
+    assert item['image_pages'] and item['units']==2 and item['fmt']=='epub'
+    url='/api/v1/works/'+key+'/image?page='
+    for page,expected in [(0,0),(1,255)]:
+        page_data=a.get(url+str(page)).content
+        assert Image.open(io.BytesIO(page_data)).getpixel((0,0))[0]==expected
+    assert a.get(url+'2').status_code==404

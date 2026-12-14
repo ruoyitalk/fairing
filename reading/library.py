@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import posixpath
@@ -112,6 +113,27 @@ class Archive:
     def text(self, i):
         return plain(member(self.z,self.docs[i],8_000_000))
 
+    def picture_pages(self):
+        """Follow the spine, not archive order. Keep only embedded page images."""
+        pages=[]
+        budget=16_000_000
+        for doc in self.docs:
+            if PICTURE.search(doc):
+                pages.append(doc)
+                continue
+            budget-=self.z.getinfo(doc).file_size
+            if budget<0:
+                return []
+            body=BeautifulSoup(member(self.z,doc),'html.parser')
+            if len(plain(str(body)))>90:
+                return []
+            for tag in body.find_all(['img','image']):
+                ref=tag.get('src') or tag.get('xlink:href') or tag.get('href') or ''
+                name=relative(doc,ref)
+                if name in self.z.NameToInfo and PICTURE.search(name):
+                    pages.append(name)
+        return pages if 1<len(pages)<=12000 else []
+
     def sample(self):
         choices = []
         for i in range(min(32,len(self.docs))):
@@ -132,10 +154,13 @@ class Archive:
         return (choices[0][1], '\n'.join(c[2] for c in choices[:2])) if choices else (0,'')
 
 
-def render_picture(path, page=None):
+def render_picture(path, page=None, pages=None):
     with ZipFile(path) as z:
-        book = Archive(z,path.suffix.lower()=='.cbz')
-        name = book.cover if page is None else book.docs[page]
+        if pages:
+            name = pages[0 if page is None else page]
+        else:
+            book = Archive(z,path.suffix.lower()=='.cbz')
+            name = book.cover if page is None else book.docs[page]
         if not name or not PICTURE.search(name):
             raise KeyError('no cover')
         data = member(z,name,24_000_000)
@@ -162,4 +187,9 @@ def describe(p, ident):
         item.update(author=a.author,units=len(a.docs),cover=int(bool(a.cover and a.cover in z.NameToInfo)))
         if fmt=='epub':
             item['preview'],item['excerpt']=a.sample()
+            if not item['excerpt']:
+                pages=a.picture_pages()
+                if pages:
+                    # For scanned EPUBs the body is the local image index, never sent as prose.
+                    item.update(units=len(pages),body=json.dumps(pages),cover=1)
     return item

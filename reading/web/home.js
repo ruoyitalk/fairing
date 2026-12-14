@@ -25,7 +25,7 @@ async function refresh(){
   picks=d.picks.map(k=>byId[k]);today=d.today;sources=d.sources;
 }
 const action=(op,text,id='',cls='secondary')=>`<button type="button" class="${cls}" data-do="${op}" data-id="${esc(id)}">${esc(text)}</button>`;
-const label=x=>x.fmt==='wanted'?'仅书目':x.fmt==='listing'?'可尝试获取':x.minutes?x.minutes+' 分钟':x.fmt.toUpperCase();
+const label=x=>x.image_pages?'图版 · '+x.units+' 页':x.fmt==='wanted'?'仅书目':x.fmt==='listing'?'可尝试获取':x.minutes?x.minutes+' 分钟':x.fmt.toUpperCase();
 const title=x=>esc(x.title);
 const percent=x=>Math.round(x.position?.percent||0)+'%';
 const info=x=>esc([x.author||x.source,x.style||x.topic,label(x)].filter(Boolean).join(' · '));
@@ -107,7 +107,7 @@ function detail(x){
   modal(kinds[x.kind]+' · '+x.topic,`${cover(x,true)}<h2>${title(x)}</h2><small>${info(x)} · ${x.ready?'本地可读':'尚未入库'}</small>
     <p class="summary">${esc(x.excerpt)}</p>
     <div class="actions">${x.ready?action('read',readLabel(x),x.id,''):x.fmt==='listing'?action('acquire','获取本地正文',x.id,''):action('import','导入已有版本',x.id,'')}
-    ${x.fmt==='epub'?action('sample','试读一节',x.id):''}${action('want',x.want?'取消想读':'想读',x.id)}${action('favorite',x.favorite?'已收藏':'收藏',x.id)}
+    ${x.fmt==='epub'?action('sample',x.image_pages?'试读图版':'试读一节',x.id):''}${action('want',x.want?'取消想读':'想读',x.id)}${action('favorite',x.favorite?'已收藏':'收藏',x.id)}
     ${x.ready?action('finished',x.finished?'标为未读':'标为读完',x.id):''}</div>
     <hr><small>${x.ready?'读起来怎么样？再次点击可撤销。':'确认语言和正文后才会显示为可读。'}</small>
     <div class="actions">${feedback.map((v,i)=>action('rate'+i,i===1?'有收获':v,x.id,'secondary chip'+(x.feedback===v?' active':''))).join('')}</div>

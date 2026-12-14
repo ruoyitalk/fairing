@@ -53,13 +53,20 @@ def run(readonly):
     epubs=[x for x in books if x['fmt']=='epub']
     checked=0
     for x in epubs:
+        if x.get('image_pages'):
+            for page in {0,x['units']//2,x['units']-1}:
+                resp=a.get(api+x['id']+'/image',params={'page':page})
+                assert resp.status_code==200 and resp.content[:2]==b'\xff\xd8'
+            print('illustrated EPUB pages',x['units'])
+            checked+=1
+            continue
         r=a.get(api+x['id']+'/read',params={'unit':x['preview']},timeout=15)
         if r.status_code==200 and r.json()['toc'] and r.json()['text']:checked+=1
-    print('epub previews with text',checked,'of',len(epubs))
-    assert checked>=len(epubs)*.9
+    print('epub previews with text or images',checked,'of',len(epubs))
+    assert checked==len(epubs)
     if readonly:return
     b=session()
-    title=max(epubs,key=lambda x:x['units'])
+    title=max((x for x in epubs if not x['image_pages']),key=lambda x:x['units'])
     key=title['id']
     mark={'position':{'mode':'text','unit':title['preview'],'offset':.4,'percent':14},'rev':title['rev']}
     assert a.post(api+key+'/state',json=mark).status_code==200

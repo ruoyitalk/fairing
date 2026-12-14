@@ -147,6 +147,7 @@ def catalogue():
         out=[]
         for row in rows:
             d=dict(row)
+            d["image_pages"]=d["fmt"]=="epub" and bool(d["length"])
             d.update(position=json.loads(d['position'] or 'null'),rev=d['rev'] or 0)
             out.append(d)
         return out

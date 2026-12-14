@@ -10,7 +10,7 @@ async function dependency(src) {
 
 export async function openReader(x,preview,api,warn,after) {
   const host=$('#reader'), path='/works/'+x.id, prefix='/api/v1'+path;
-  let mode=preview?'text':x.position?.mode||({pdf:'pdf',cbz:'comic'}[x.fmt]||'text');
+  let mode=x.image_pages?'comic':preview?'text':x.position?.mode||({pdf:'pdf',cbz:'comic'}[x.fmt]||'text');
   let unit=preview?x.preview:(x.position?.unit||0), total=x.units||1, rev=x.rev, toc=[];
   let font=Number(localStorage.getItem('reading-size'))||20, blocked=false, active=true;
   let pdf,book,rendition,pending,seq=0,loaded=false,timeout,saveChain=Promise.resolve();
@@ -57,7 +57,7 @@ export async function openReader(x,preview,api,warn,after) {
       picker.replaceChildren(...Array.from({length:Math.min(12000,total)},(_,i)=>new Option(toc[i]||('第 '+(i+1)+' 页'),String(i))))
     }
     picker.value=String(unit);
-    toggle.hidden=x.fmt!=='epub';toggle.textContent=mode==='epub'?'纯文':'原版';
+    toggle.hidden=x.fmt!=='epub'||x.image_pages;toggle.textContent=mode==='epub'?'纯文':'原版';
     $('#larger').hidden=$('#smaller').hidden=mode==='comic';
   }
   async function display(i,offset=0){
@@ -70,6 +70,7 @@ export async function openReader(x,preview,api,warn,after) {
         const data=await api(path+'/read?unit='+unit);
         if(ticket!==seq||!active)return;
         toc=data.toc;total=toc.length;
+        if(!data.text&&!x.position&&!preview&&unit===0&&x.preview>0)return display(x.preview);
         const content=document.createElement('article');content.id='prose';
         content.style.setProperty('--size',font+'px');
         const h=document.createElement('h2');h.textContent=toc[unit];content.append(h);
@@ -96,7 +97,7 @@ export async function openReader(x,preview,api,warn,after) {
         if(ticket!==seq||!active)return;
         sc.replaceChildren(canvas);
       }else if(mode==='comic'){
-        const img=new Image();img.alt='漫画第 '+(unit+1)+' 页';img.className='comic';
+        const img=new Image();img.alt='第 '+(unit+1)+' 页';img.className='comic';
         img.src=prefix+'/image?page='+unit;await img.decode();if(ticket!==seq||!active)return;
         sc.replaceChildren(img)
       }

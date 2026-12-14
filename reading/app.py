@@ -217,7 +217,7 @@ def read(key:str,unit:int=0):
     row=work(key)
     if unit<0 or unit>=max(row['units'],1):
         raise HTTPException(404,'未找到该章节')
-    if row['fmt']=='epub':
+    if row['fmt']=='epub' and not row['body']:
         with ZipFile(store.path_for(row)) as z:
             a=Archive(z)
             return {'toc':a.toc(),'text':a.text(unit)}
@@ -229,11 +229,12 @@ def read(key:str,unit:int=0):
 @api.get('/works/{key}/image')
 def image(key:str,page:int|None=None):
     row=work(key)
+    pages=json.loads(row['body']) if row['fmt']=='epub' and row['body'] else None
     if (page is None and not row['cover']) or (page is not None and
-            (row['fmt']!='cbz' or not 0<=page<row['units'])):
+            ((row['fmt']!='cbz' and not pages) or not 0<=page<row['units'])):
         raise HTTPException(404)
     try:
-        data=render_picture(store.path_for(row),page)
+        data=render_picture(store.path_for(row),page,pages)
     except (KeyError,ValueError,OSError,BadZipFile,IndexError):
         raise HTTPException(404)
     return Response(data,media_type='image/jpeg')
