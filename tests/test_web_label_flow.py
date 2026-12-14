@@ -20,16 +20,16 @@ def test_reader_marks_ad_then_restores_it_from_article_library(tmp_path, monkeyp
     week.mkdir(parents=True)
     (week / f"{today}-zh.md").write_text(
         f"# 每日资讯 — {today}\n\n"
-        "## OpenAI News · AI\n\n"
+        "## 少数派 · 生活\n\n"
         "### 新技术文章\n\n"
-        "| Source | OpenAI News |\n"
+        "| Source | 少数派 |\n"
         f"| Published | {today} |\n"
         f"| URL | [{url}]({url}) |\n",
         encoding="utf-8",
     )
     data_dir.mkdir()
     (data_dir / "title_index.jsonl").write_text(json.dumps({
-        "url": url, "title": "New technical article", "source": "OpenAI News",
+        "url": url, "title": "New technical article", "source": "少数派",
         "date": str(today),
     }) + "\n", encoding="utf-8")
     monkeypatch.setenv("DATA_DIR", str(data_dir))

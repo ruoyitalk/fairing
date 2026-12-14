@@ -63,7 +63,7 @@ def flags(root,staging):
                '-e','KNOWLEDGE_DIR=/data/ruoyi_download','-e','BACKUP_DIR=/data/fairing-backups']
     return opts+['-e','HOME=/tmp/fairing-home','-e','DATA_DIR=/data/fairing',
                  '-e','FAIRING_SECRET_DIR=/run/homeserver-secrets',
-                 '-e','FAIRING_OIDC_REDIRECT_URI=https://ruoyi.net.cn/oauth2callback',
+                 '-e','FAIRING_OIDC_REDIRECT_URI='+('http://127.0.0.1:8501' if staging else 'https://ruoyi.net.cn')+'/oauth2callback',
                  '-v',AUTH+':/run/homeserver-secrets:ro']
 
 

@@ -47,7 +47,7 @@ def build_public_opml(source_file: Path, selection_file: Path) -> str:
 
     root = ET.Element("opml", version="2.0")
     ET.SubElement(root, "head").append(ET.Element("title"))
-    root.find("head/title").text = "Fairing public AI pilot"
+    root.find("head/title").text = "若呓阅读"
     body = ET.SubElement(root, "body")
     groups: dict[str, ET.Element] = {}
     for name in names:
@@ -72,7 +72,7 @@ def build_public_opml(source_file: Path, selection_file: Path) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Export public Fairing feeds as OPML")
-    parser.add_argument("--selection", type=Path, default=_CONFIG / "ai-pilot-sources.yaml")
+    parser.add_argument("--selection", type=Path, default=_CONFIG / "reading-sources.yaml")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     document = build_public_opml(_CONFIG / "sources.yaml", args.selection)

@@ -5,9 +5,18 @@ from zipfile import ZipFile
 from PIL import Image
 import hashlib
 
-base='http://127.0.0.1:8501'
+local='http://127.0.0.1:8501'
+base=os.environ['FAIRING_OIDC_REDIRECT_URI'].split('/oauth2callback')[0]
 def session():
-    s=requests.Session()
+    if base.startswith('https://'):
+        # The production cookie is Secure. Use the ASGI test client in-process.
+        from fastapi.testclient import TestClient
+        sys.path.insert(0,'/app')
+        from reading.app import app
+        s=TestClient(app,base_url=base)
+    else:
+        assert base==local
+        s=requests.Session()
     s.headers.update({'Origin':os.environ['FAIRING_OIDC_REDIRECT_URI'].split('/oauth2callback')[0],
                       'X-Reading':'1'})
     r=s.post(base+'/auth/local',json={'password':(Path(os.environ['FAIRING_SECRET_DIR'])/'context_password').read_text().strip()},timeout=8)
@@ -18,17 +27,17 @@ def session():
 def run(readonly):
     for attempt in range(28):
         try:
-            if requests.get(base+'/health',timeout=2).status_code==200:break
+            if requests.get(local+'/health',timeout=2).status_code==200:break
         except requests.RequestException:pass
         time.sleep(1)
     else:raise RuntimeError('health not ready')
-    assert requests.get(base+'/api/v1/library').status_code==401
-    assert requests.get(base+'/books').status_code==401
+    assert requests.get(local+'/api/v1/library').status_code==401
+    assert requests.get(local+'/books').status_code==401
     a=session()
     assert '若呓阅读' in a.get(base+'/').content.decode()
     for f in ['site.css','home.js','reader.js','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
         r=a.get(base+'/static/'+f)
-        assert r.ok and len(r.content)>500,(f,r.status_code)
+        assert r.status_code==200 and len(r.content)>500,(f,r.status_code)
     data=a.get(base+'/api/v1/library').json()
     items=data['items']
     books=[x for x in items if x['source']=='家庭藏书']
@@ -45,7 +54,7 @@ def run(readonly):
     checked=0
     for x in epubs:
         r=a.get(api+x['id']+'/read',params={'unit':x['preview']},timeout=15)
-        if r.ok and r.json()['toc'] and r.json()['text']:checked+=1
+        if r.status_code==200 and r.json()['toc'] and r.json()['text']:checked+=1
     print('epub previews with text',checked,'of',len(epubs))
     assert checked>=len(epubs)*.9
     if readonly:return
