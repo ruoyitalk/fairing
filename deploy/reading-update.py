@@ -12,7 +12,7 @@ import sys
 import time
 
 def main(previous):
-    transition = runpy.run_path('deploy/reading-transition.py')
+    transition = runpy.run_path(str(Path(__file__).with_name('reading-transition.py')))
     require = transition['require']
     docker = transition['docker']
     run = transition['runtime']['run']

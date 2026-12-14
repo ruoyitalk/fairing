@@ -127,7 +127,7 @@ def check(port):
     status,_,body=request('/books',True)
     require(status==200,'Legacy reader failed')
     files=json.loads(body)
-    expected={str(f) for f in runtime['LIBRARY'].iterdir() if f.is_file() and
+    expected={'/app/books/'+f.name for f in runtime['LIBRARY'].iterdir() if f.is_file() and
               not f.is_symlink() and f.suffix.lower() in ('.epub','.pdf','.cbz')}
     require({f['path'] for f in files}==expected,'Incomplete legacy catalogue')
     url='/books/file?'+urllib.parse.urlencode({'path':files[0]['path']})
