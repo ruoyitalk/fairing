@@ -2,7 +2,7 @@
 import argparse
 import json
 import sqlite3
-from . import store, sources
+from . import store, sources, catalogue
 
 def run():
     parser = argparse.ArgumentParser()
@@ -12,6 +12,8 @@ def run():
     sources.seed()
     if not args.index_only:
         counts['new_articles']=sources.sync()
+        catalogue.refresh()
+        counts['public_catalogue']=catalogue.stats()
     with store.db() as c:
         counts['articles']=c.execute("SELECT count(*) FROM works WHERE kind='article'").fetchone()[0]
         counts['integrity']=c.execute("PRAGMA quick_check").fetchone()[0]

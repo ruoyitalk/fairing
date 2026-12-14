@@ -88,7 +88,7 @@ def original_files():
 def path_for(row):
     if row['location'] != Path(row['location']).name or row['fmt'] not in ('epub','pdf','cbz'):
         raise ValueError('Invalid location')
-    path = (imports() if row['source']=='手动导入' else books()) / row['location']
+    path = (imports() if row['source'] in ('手动导入','自动获取') else books()) / row['location']
     if path.is_symlink() or not path.is_file():
         raise FileNotFoundError()
     return path

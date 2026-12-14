@@ -12,6 +12,8 @@ WORKDIR /app
 COPY fairing/ ./fairing/
 COPY reading/ ./reading/
 COPY assets/ ./reading/web/vendor/
+COPY market/ /tmp/public-reading/
+RUN python -m reading.catalogue /tmp/public-reading /app/public-reading.sqlite
 COPY config/ ./config/
 COPY deploy/ ./deploy/
 COPY tests/ ./tests/

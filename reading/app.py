@@ -1,6 +1,7 @@
 """First-party, same-origin reading API. Legacy book clients have read-only access."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import hashlib
 import hmac
 import io
@@ -24,7 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from fairing.web_auth import read_secret, parse_allowed_emails, homeserver_key_matches
-from . import store, sources
+from . import store, sources, orders, catalogue
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import recommend
@@ -47,7 +48,13 @@ LEGACY = os.getenv('LEGACY_KEY_DIGEST_FILE','')
 LEGACY_HASH = read_secret(LEGACY) if LEGACY else ''
 lock=threading.Lock()
 fails={}
-app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+@asynccontextmanager
+async def lifespan(_app):
+    with orders.running():
+        yield
+
+
+app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 app.add_middleware(SessionMiddleware,secret_key=SIGN,session_cookie=COOKIE,same_site='lax',
                    max_age=30*86400,https_only=ORIGIN.startswith('https://'))
 
@@ -197,6 +204,63 @@ def download_lab(key:str):
     return Response(content, media_type='text/html', headers={
         'Content-Disposition': f'attachment; filename="try-{key}.html"'
     })
+
+
+
+class CatalogueQuery(BaseModel):
+    q:str=Field(default='',max_length=160)
+    kind:Literal['','book','comic']=''
+    origin:Literal['','pg','pepper','xkcd','ia']=''
+    offset:int=Field(default=0,ge=0,le=500000)
+
+
+@api.post('/catalogue')
+def catalogue_search(query:CatalogueQuery):
+    editions=catalogue.find(query.q,query.kind,query.origin,query.offset,limit=19)
+    return {'results':[catalogue.public(row) for row in editions[:18]],
+            'more':len(editions)>18,'counts':catalogue.stats()}
+
+
+class Selection(BaseModel):
+    edition:str=Field(default='',pattern='^([a-f0-9]{32})?$')
+    work:str=Field(default='',pattern='^([a-f0-9]{32})?$')
+    title:str=Field(default='',max_length=160)
+    kind:Literal['book','comic']='book'
+
+
+@api.post('/requests',status_code=202)
+def request_work(choice:Selection):
+    if sum(bool(value) for value in (choice.edition,choice.work,choice.title))!=1:
+        raise HTTPException(400,'请选择一个版本或输入书名')
+    try:
+        if choice.edition:
+            row=catalogue.get(choice.edition)
+            if not row:
+                raise HTTPException(404,'书目已更新，请重新选择')
+        elif choice.work:
+            source=work(choice.work)
+            if source['fmt'] not in ('listing','wanted'):
+                raise HTTPException(409,'已可直接阅读')
+            row=orders.wanted(source['title'],source['kind'],source['author'],source['id'])
+        else:
+            row=orders.wanted(choice.title,choice.kind)
+        return orders.submit(row)
+    except ValueError:
+        raise HTTPException(400,'请输入有效标题')
+
+
+@api.get('/requests')
+def request_list():
+    return {'requests':orders.active()}
+
+
+@api.post('/requests/{key}/{action}')
+def update_request(key:str,action:Literal['cancel','retry']):
+    try:
+        orders.change(key,action)
+    except KeyError:
+        raise HTTPException(409,'请求状态已经变化，请刷新')
+    return {'ok':True}
 
 
 class Position(BaseModel):

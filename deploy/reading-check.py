@@ -33,6 +33,7 @@ def run(readonly):
     else:raise RuntimeError('health not ready')
     assert requests.get(local+'/api/v1/library').status_code==401
     assert requests.get(local+'/books').status_code==401
+    assert requests.get(local+'/api/v1/requests').status_code==401
     a=session()
     assert '若呓阅读' in a.get(base+'/').content.decode()
     for f in ['site.css','home.js','reader.js','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
@@ -68,7 +69,52 @@ def run(readonly):
         if r.status_code==200 and r.json()['toc'] and r.json()['text']:checked+=1
     print('epub previews with text or images',checked,'of',len(epubs))
     assert checked==len(epubs)
+    book_results=a.post(base+'/api/v1/catalogue',json={'q':'三国演义'}).json()
+    comic_results=a.post(base+'/api/v1/catalogue',json={'q':'飞行魔药','kind':'comic'}).json()
+    assert a.get(base+'/api/v1/requests').status_code==200
+    assert book_results['results'] and comic_results['results']
+    print('public catalogue',book_results['counts'],flush=True)
     if readonly:return
+    # Only the disposable integration copy receives requests. Never write to the live shelf.
+    assert base==local
+    local_ids={x['id'] for x in items}
+    local_titles={x['title'] for x in items if x['ready']}
+    def place(entry):
+        url=base+'/api/v1/requests'
+        response=a.post(url,json={'edition':entry['id']},timeout=8)
+        assert response.status_code==202
+        assert a.post(url,json={'edition':entry['id']},timeout=8).status_code==202
+        for _ in range(150):
+            req=[r for r in a.get(url,timeout=8).json()['requests'] if r['id']==entry['id']]
+            assert len(req)==1
+            if req[0]['status']=='ready':
+                key=req[0]['work']
+                assert key not in local_ids
+                return key
+            if req[0]['status'] not in ('queued','working'):
+                raise RuntimeError(('Acquisition stopped',req[0]['status'],req[0]['note']))
+            time.sleep(2)
+        raise RuntimeError('Acquisition timed out')
+    pg=next(x for x in book_results['results'] if x['title'] not in local_titles)
+    pg_key=place(pg)
+    new_epub=next(x for x in a.get(base+'/api/v1/library').json()['items'] if x['id']==pg_key)
+    chapter=a.get(api+pg_key+'/read',params={'unit':new_epub['preview']}).json()
+    assert new_epub['fmt']=='epub' and len(chapter['text'])>250 and len(chapter['toc'])>1
+    print('new requested book, readable chapters',len(chapter['toc']),flush=True)
+    comic_key=place(next(x for x in comic_results['results'] if x['title'] not in local_titles))
+    new_comic=next(x for x in a.get(base+'/api/v1/library').json()['items'] if x['id']==comic_key)
+    assert new_comic['fmt']=='cbz' and new_comic['units']>=2
+    for page in range(new_comic['units']):
+        assert a.get(api+comic_key+'/image',params={'page':page}).content[:2]==b'\xff\xd8'
+    print('new requested comic, all pages opened',new_comic['units'],flush=True)
+    waiting=a.post(base+'/api/v1/requests',json={'title':'仅用于验证缺书状态的假想作品20261214'}).json()
+    for _ in range(30):
+        job=next(x for x in a.get(base+'/api/v1/requests').json()['requests'] if x['id']==waiting['id'])
+        if job['status']=='waiting':break
+        time.sleep(.25)
+    assert job['status']=='waiting' and job['due']>time.time()+86000
+    assert a.post(base+'/api/v1/requests/'+job['id']+'/cancel',json={}).status_code==200
+    print('unavailable title queued for daily retry and cancelled',flush=True)
     b=session()
     title=max((x for x in epubs if not x['image_pages']),key=lambda x:x['units'])
     key=title['id']

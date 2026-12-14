@@ -1,7 +1,7 @@
 """Promote an already verified website image without replacing any library data.
 
-Run on the server from an immutable staged revision. This procedure supports
-code-only releases with the same DB schema, schedule and source list.
+Run on the server from an immutable staged revision. The only supported schema
+addition is the acquisition queue. Validate a database copy before activation.
 """
 import fcntl
 from pathlib import Path
@@ -10,6 +10,38 @@ import runpy
 import sqlite3
 import sys
 import time
+import os
+import tempfile
+import shutil
+
+def verify_upgrade(backup,transition):
+    # Run the exact image on a copy with no network, secrets or original books.
+    with tempfile.TemporaryDirectory(dir=transition['runtime']['PREPARED'],prefix='upgrade-') as scratch:
+        path=Path(scratch)
+        os.chown(path,1000,1000)
+        target=path/'reading.sqlite'
+        shutil.copyfile(backup,target)
+        os.chown(target,1000,1000)
+        script="""
+from reading import store, orders, catalogue
+def snapshot():
+    with store.db() as c:
+        return {t:list(c.execute('SELECT * FROM '+t+' ORDER BY rowid')) for t in ('works','files','state','sources')}
+before=snapshot()
+orders.setup()
+orders.setup()
+assert snapshot()==before
+with store.db() as c:
+    assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+    assert not c.execute('PRAGMA foreign_key_check').fetchone()
+    assert c.execute('SELECT count(*) FROM reading_requests').fetchone()[0]>=0
+assert catalogue.find('三国演义') and catalogue.find('飞行魔药')
+print('copy upgrade twice, all original rows unchanged')
+"""
+        transition['runtime']['run']('run','--rm','--network','none','--read-only',
+            '--user','1000:1000','--cap-drop','ALL','--security-opt','no-new-privileges:true',
+            '-v',str(path)+':/data/reading',transition['IMAGE'],'python','-B','-c',script)
+
 
 def main(previous):
     transition = runpy.run_path(str(Path(__file__).with_name('reading-transition.py')))
@@ -26,7 +58,10 @@ def main(previous):
     require(current('fairing') == previous and current(image) == rev, 'Unexpected version')
     require((transition['candidate'].parent/(tag+'.verified')).read_text() == rev, 'Not staged')
     prev = Path.cwd().parent/previous
-    for f in ['reading/store.py','deploy/fairing-daily-run','config/sources.yaml',
+    expected=(prev/'reading/store.py').read_text().replace("row['source']=='手动导入'",
+                    "row['source'] in ('手动导入','自动获取')")
+    require(expected==Path('reading/store.py').read_text(),'Unknown storage migration')
+    for f in ['deploy/fairing-daily-run','config/sources.yaml',
               'deploy/reading-runtime.py','config/reading-sources.yaml']:
         require((prev/f).read_bytes()==Path(f).read_bytes(),'Use a migration for schema, schedule, runtime or source changes')
     require(transition['DIGEST'].is_file(),'Compatibility configuration missing')
@@ -46,6 +81,8 @@ def main(previous):
             out.close()
         src.close()
         backup.chmod(0o600)
+        verify_upgrade(backup,transition)
+        require(current('fairing')==previous,'Release changed while verifying')
         renamed=False
         new=None
         docker('stop','fairing')

@@ -8,6 +8,7 @@ test -f "$assets/assets/pdf.worker.min.mjs"
 mkdir wheels
 cp "$assets"/wheels/*.whl wheels/
 cp -R "$assets"/assets .
+cp -R "$assets"/market .
 python3 - <<'VERIFY'
 import json,hashlib,pathlib
 wheels=json.loads(pathlib.Path('deploy/reading-lock.json').read_text())['wheels']

@@ -131,3 +131,26 @@ dialog hr{border:0;border-top:1px solid var(--rule);margin:20px 0}
 .film-open{flex:1;min-width:0;overflow-wrap:anywhere}
 @media(max-width:850px){.week-spread{grid-template-columns:1fr}.week-link{gap:6px}}
 @media(max-width:500px){#week-switch button{font-size:14px;padding:9px 11px}.film-item{align-items:flex-start;gap:9px}.film-item button{font-size:14px;padding:8px}.week-link h3{font-size:18px}}
+
+.request-strip,.order,.request-title{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:18px 22px;border:1px solid var(--rule);border-radius:16px;background:var(--page);margin:16px 0}
+.request-strip strong{display:inline-block;color:var(--green);margin-right:14px}
+.request-strip small{display:inline-block}
+.order-link{color:var(--green);font-weight:600;white-space:nowrap}
+.order-list{margin-top:22px}
+.order .actions,.request-title .actions{margin:0}
+.order h3{margin:4px 0}
+.order>div{min-width:0}
+.market .bottom{flex-wrap:wrap;gap:9px}
+.market .bottom .muted{font-size:13px}
+.market .bottom button{white-space:nowrap}
+.market .card{min-height:194px}
+#editions{margin:18px 0 28px}
+#find{margin-bottom:10px}
+@media(max-width:640px){
+  .request-strip,.request-title,.order{padding:15px;gap:12px}
+  .request-strip a:first-child{flex:1;min-width:144px}
+  .request-strip small{display:block;font-size:12px}
+  .market .card{min-height:0}
+  .order .actions{width:100%}
+  .head .order-link{font-size:14px}
+}
