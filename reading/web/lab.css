@@ -1,0 +1,31 @@
+.lab-offline{margin:0;background:#f8f7f2;padding:clamp(12px,4vw,50px)}
+.lab-offline #lab{max-width:750px;margin:0 auto}
+.lx,.lx *{box-sizing:border-box}
+.lx{color:#1b3933;background:#fffefa;border:1px solid #dee2d9;border-radius:18px;padding:clamp(16px,3vw,32px);font:16px/1.65 system-ui,"PingFang SC","Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.lx small{display:block;color:#546860;font-size:14px}
+.lx h2{margin:8px 0 12px;font:700 clamp(22px,3.3vw,31px)/1.4 "Songti SC",serif}
+.lx p{margin:0}
+.lx .lx-lead{margin-bottom:22px;font-size:17px;color:#853e20}
+.lx-demo label{display:block;min-width:0;color:#344e46;font-size:14px}
+.lx-demo input,.lx-demo select,.lx-demo button{width:100%;min-width:0;min-height:44px;border:1px solid #c5cfc3;border-radius:9px;padding:8px 11px;font:inherit;font-size:16px;color:#183a32;background:#fff;margin:4px 0 0;accent-color:#24584f}
+.lx-demo input[type=range]{padding:0;display:block;cursor:pointer}
+.lx-fields{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(168px,100%),1fr))}
+.lx-result,.lx-ballots{margin:18px 0;background:#edf3eb;padding:15px;border-radius:12px}
+.lx-result strong{display:block;margin-top:9px;font-size:16px;font-weight:600}
+.lx-line{display:grid;grid-template-columns:auto minmax(12px,1fr) auto;gap:12px;align-items:center;font-size:14px;margin:4px 0}
+.lx-line b{text-align:right;font-weight:500;min-width:68px}
+.lx-track,.lx-track i{display:block;height:8px;border-radius:5px;background:#d9e3d8}
+.lx-track i{background:#458477}
+.lx-line:last-of-type .lx-track i{background:#a4522b}
+.lx-actions{display:flex;gap:8px;flex-wrap:wrap}
+.lx-actions button{width:auto;cursor:pointer}
+.lx-actions button:hover{background:#edf3eb}
+.lx-board{display:grid;grid-template-columns:1fr 1fr;gap:21px;align-items:center}
+.lx-cells{display:grid;grid-template-columns:repeat(13,1fr);gap:2px;max-width:320px;width:100%;margin:auto}
+.lx-cells i{background:#edf1eb;aspect-ratio:1;border-radius:18%}
+.lx-cells .was{background:#b1cec2}
+.lx-cells .on{background:#1f675a}
+.lx-demo .lx-choice{display:flex;gap:8px;align-items:center;cursor:pointer}
+.lx-demo input[type=checkbox]{min-height:20px;width:20px;margin:0;padding:0}
+.lx-board .lx-result{margin:12px 0}
+@media(max-width:620px){.lx-board{grid-template-columns:1fr}.lx-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.lx-fields label{display:flex;flex-direction:column;justify-content:space-between}.lx-line{gap:6px}.lx-result{padding:12px}}

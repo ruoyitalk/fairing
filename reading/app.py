@@ -28,6 +28,7 @@ from . import store, sources
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import recommend
+from .weekly import edition, takeaway
 
 PUBLIC = Path(__file__).parent/'web'
 AUTH = Path(os.environ['FAIRING_SECRET_DIR'])
@@ -176,12 +177,26 @@ api=APIRouter(prefix='/api/v1',dependencies=[Depends(viewer)])
 @api.get('/library')
 def library():
     items=store.catalogue()
-    selected=recommend(items)
+    day=store.today()
+    selected=recommend(items, day)
     with store.db() as c:
         feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
     for item in items:
         item['excerpt']=item['excerpt'][:145]
-    return {'items':items,'picks':selected,'today':store.today(),'sources':feeds}
+    weekly=edition(day)
+    weekly['seerr']='https://movie.'+urlsplit(ORIGIN).hostname
+    return {'items':items,'picks':selected,'today':day,'sources':feeds,'weekly':weekly}
+
+
+@api.get('/labs/{key}/download')
+def download_lab(key:str):
+    try:
+        content=takeaway(key)
+    except KeyError:
+        raise HTTPException(404, '没有这个实验')
+    return Response(content, media_type='text/html', headers={
+        'Content-Disposition': f'attachment; filename="try-{key}.html"'
+    })
 
 
 class Position(BaseModel):

@@ -1,5 +1,9 @@
 const form = document.querySelector("form");
 const message = document.querySelector("#error");
+try{
+  if(location.hash==='#week')sessionStorage.setItem('open-week','yes');
+  else if(!location.search)sessionStorage.removeItem('open-week')
+}catch{}
 if (location.search) message.textContent = "登录没有完成，请重试或使用家庭密钥。";
 form.onsubmit = async e => {
   e.preventDefault();

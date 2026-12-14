@@ -68,6 +68,7 @@ def browser(app):
 def test_identity_and_legacy(instance):
     a=TestClient(instance,base_url=ORIGIN)
     assert a.get('/api/v1/library').status_code==401
+    assert a.get('/api/v1/labs/time/download').status_code==401
     assert a.post('/auth/local',json={'password':'fixture-context_password'}).status_code==403
     assert a.get('/books').status_code==401
     headers={'X-API-Key':'local-fixture'}
@@ -86,6 +87,19 @@ def test_identity_and_legacy(instance):
     assert b.get('/').status_code==200
     assert b.post('/auth/logout').status_code==200
     assert b.get('/api/v1/library').status_code==401
+
+
+def test_week_and_offline_download(instance):
+    client=browser(instance)
+    data=client.get('/api/v1/library').json()
+    assert data['weekly']['seerr']=='https://movie.reading.test'
+    assert len(data['weekly']['films'])==5
+    for key in ('time','life','vote','road'):
+        r=client.get('/api/v1/labs/'+key+'/download')
+        assert r.status_code==200 and 'attachment;' in r.headers['content-disposition']
+        assert 'no-store' in r.headers['cache-control']
+        assert all(s not in r.text for s in ('reading.test','家庭藏书','小城故事','fixture-', 'api/v1'))
+    assert client.get('/api/v1/labs/unknown/download').status_code==404
 
 
 def test_formats_and_continue(instance):

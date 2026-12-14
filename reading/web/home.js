@@ -1,4 +1,6 @@
 import {openReader} from './reader.js';
+import {teaser,weeklyPage,mountWeek} from './week.js';
+let weekly;
 const $=s=>document.querySelector(s), root=$('#app'), panel=$('#panel');
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
 let items=[], byId={}, picks=[], today='', sources=[], page, filter='全部', topic='全部', query='', count=18, external=[], notice='', timer;
@@ -21,6 +23,7 @@ async function api(route,body,options={}){
 }
 async function refresh(){
   const d=await api('/library');
+  weekly=d.weekly;
   items=d.items;byId=Object.fromEntries(items.map(x=>[x.id,x]));
   picks=d.picks.map(k=>byId[k]);today=d.today;sources=d.sources;
 }
@@ -56,6 +59,7 @@ function daily(){
   const bottom=items.filter(a=>a.kind==='article'&&a.suggestible&&!picks.includes(a)).slice(0,6);
   return heading('今天读什么',`<small>${today.replaceAll('-',' / ')}</small>`)+
     `<section class="lead">${hero}<aside class="aside"><h3>${current.length?'继续阅读':'从书架翻开一本'}</h3>${(current.length?current:items.filter(a=>a.kind==='book'&&a.suggestible&&!picks.includes(a)).sort((a,b)=>Number(b.cover)-Number(a.cover))).slice(0,3).map(row).join('')}</aside></section>`+
+    teaser(weekly)+
     (recommend.length?sub('也值得一读','<a class="muted" href="#discover">全部发现 →</a>')+grid(recommend):'')+
     (bottom.length?sub('新到文章')+grid(bottom):'')
 }
@@ -74,7 +78,7 @@ function shelf(){
 }
 function discover(){
   const data=items.filter(x=>filter==='全部'||kinds[x.kind]===filter);
-  return heading('发现')+tabs(['全部','文章','书籍','漫画'],filter,'filter')+
+  return heading('发现','<a href="#week" class="muted">本周探索 →</a>')+tabs(['全部','文章','书籍','漫画'],filter,'filter')+
     tabs(['全部',...new Set(data.map(x=>x.topic))],topic,'topic')+
     grid(data.filter(x=>topic==='全部'||x.topic===topic).sort((a,b)=>Number(b.ready)-Number(a.ready)||b.day.localeCompare(a.day)))
 }
@@ -95,6 +99,9 @@ function draw(){
   const next=location.hash.slice(1)||'home';
   if(next!==page){page=next;filter=topic='全部';count=18;window.scrollTo(0,0)}
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('current',a.hash==='#'+page));
+  if(page==='week'&&weekly){
+    root.innerHTML=weeklyPage();mountWeek(root,weekly,items,row,esc);return
+  }
   root.innerHTML=({home:daily,discover,shelf,search}[page]||daily)();if(page==='search')results()
 }
 function modal(heading,content){
@@ -165,5 +172,13 @@ $('#pick').onchange=async e=>{
 root.addEventListener('input',e=>{if(e.target.id==='query'){query=e.target.value;notice='';external=[];count=18;results()}});
 root.addEventListener('submit',e=>{e.preventDefault();$('#query')?.blur();results()});
 window.addEventListener('hashchange',()=>{panel.close();draw()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!document.body.classList.contains('reading')&&!panel.open&&page!=='search')refresh().then(draw).catch(()=>{})});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||document.body.classList.contains('reading')||panel.open||page==='search')return;
+  const oldWeek=weekly?.week;
+  refresh().then(()=>{if(page!=='week'||oldWeek!==weekly?.week)draw()}).catch(()=>{})
+});
+try{
+  if(!location.hash&&sessionStorage.getItem('open-week')==='yes')history.replaceState(null,'','#week');
+  sessionStorage.removeItem('open-week')
+}catch{}
 refresh().then(draw).catch(()=>{root.innerHTML='<p class="empty">无法读取书架，<a href="/">重新连接</a></p>'});

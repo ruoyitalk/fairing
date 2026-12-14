@@ -7,6 +7,8 @@ from .store import today
 from .library import HAN, norm
 
 TOPICS={
+    '行业现场':'从业者|流水线|供应链|网约车|经营者|外卖骑手|一线工人|行业内幕|生产线|调查报道|口述史|创业者|小店老板|工厂调查',
+    '科学与社会实验':'演化|人工生命|机器人|仿生|进化|科学发现|群体行为|社会实验|田野调查|自然实验|行为经济|生物学家|实验室|意识之谜|天文学家',
     '群像人生':'群像|一家人|众生|人世间|命运|乡村|家族|平凡的世界|白鹿原|大江大河|乡土|群体|时代|村庄|街坊',
     '反转推理':'凶手|谋杀|推理|推理|悬疑|谜团|嫌疑|案件|侦探|真相|反转|东野|怪谈|悬案',
     '人物纪实':'采访|人物|镜相|亲历|实录|访谈|讲述|口述|回忆|自述|纪录|传记|记者|非虚构|打工|叙述',
@@ -57,6 +59,7 @@ def recommend(items,date=None):
         return int(hashlib.sha256((date+d['id']).encode()).hexdigest()[:6],16)/16777216
     def rank(d):
         base={'群像人生':6,'反转推理':5,'人物纪实':5,'商业兴衰':4,'历史社会':4,
+              '行业现场':5,'科学与社会实验':4,
               '文学故事':4,'心理关系':3,'漫画':3,'实用新知':2}.get(d['topic'],0)
         base+=max(-5,min(4,pref[d['topic']]))+max(-4,min(2,styles[d['style']]))
         base+= {'短句较多':3,'对话较多':3,'长句较多':-4}.get(d['style'],0)
@@ -83,10 +86,18 @@ def recommend(items,date=None):
                 continue
             d['reason']=reason
             chosen.append(d)
-            break
+            return True
+        return False
     for kind in ('article','book',None):
         choose([d for d in pool if not kind or d['kind']==kind], '合口味')
+    while len(chosen)<3 and choose(pool,'合口味'):
+        pass
     topics={d['topic'] for d in chosen}
     choose([d for d in pool if d['topic'] not in topics] or pool, '换个角度')
-    choose(sorted(pool,key=jitter),'试点新鲜的')
+    # Keep one opening for a concrete case. Apply all the same exclusions and
+    # diversity caps, including when the most suitable story was already picked.
+    if not any(d['topic'] in ('行业现场','科学与社会实验') for d in chosen):
+        choose([d for d in pool if d['topic'] in ('行业现场','科学与社会实验')], '换个领域')
+    if len(chosen)<5:
+        choose(sorted(pool,key=jitter),'试点新鲜的')
     return [x['id'] for x in chosen]
