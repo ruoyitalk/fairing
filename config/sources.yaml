@@ -18,11 +18,31 @@
 #                       HTTP is the fallback. Hosted scraping is disabled.
 
 rss:
+  - name: 少数派
+    url: https://sspai.com/feed
+    category: 实用工具
+    digest_tier: 2
+    tags: [tools]
+  - name: 触乐
+    url: https://www.chuapp.com/feed
+    category: 文化与人物
+    digest_tier: 2
+    tags: [culture]
+  - name: 钛媒体
+    url: https://www.tmtpost.com/rss.xml
+    category: 商业观察
+    digest_tier: 2
+    tags: [business]
+  - name: 豆瓣书评
+    url: https://www.douban.com/feed/review/book
+    category: 书评
+    digest_tier: 2
+    tags: [reading]
   - name: OpenAI News
     url: https://openai.com/news/rss.xml
     category: AI / Official News
     tags: [ai, ai_research, ai_engineering]
-    digest_tier: 3
+    enabled: false
 
   # ── Databases & Data Platform ────────────────────────────────────────────────
   - name: ClickHouse Blog
@@ -30,17 +50,20 @@ rss:
     category: Database
     tags: [database, olap]
     firecrawl_fulltext: true
+    enabled: false
 
   - name: Databricks Blog
     url: http://databricks.com/feed
     category: Data Platform
     tags: [database, data_platform, ai]
     firecrawl_fulltext: true
+    enabled: false
 
   - name: PingCAP Blog
     url: https://www.pingcap.com/blog/feed/
     category: Database
     tags: [database]
+    enabled: false
 
   # Martin Kleppmann feed URLs currently return 404 (feed.xml and atom.xml,
   # verified 2026-06-25). Keep disabled until a working feed is available.
@@ -53,47 +76,51 @@ rss:
     url: https://www.percona.com/blog/feed/
     category: Database
     tags: [database]
+    enabled: false
 
   # ── AI / ML ──────────────────────────────────────────────────────────────────
   - name: Qdrant Blog
     url: https://qdrant.tech/articles/index.xml
     category: AI / Vector DB
     tags: [ai, vector_db]
+    enabled: false
 
   - name: NVIDIA Developer Blog
     url: https://developer.nvidia.com/blog/feed/
     category: AI / Infrastructure
     tags: [ai, ai_infrastructure]
-    digest_tier: 2
+    enabled: false
 
   - name: Lilian Weng
     url: https://lilianweng.github.io/index.xml
     category: AI / ML Research
     tags: [ai, ai_research, ml_research]
-    digest_tier: 2
+    enabled: false
 
   - name: Eugene Yan
     url: https://eugeneyan.com/rss/
     category: AI / ML
     tags: [ai, ai_engineering, ml_research]
-    digest_tier: 2
+    enabled: false
 
   - name: Anthropic Engineering
     url: https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_engineering.xml
     category: AI / Engineering
     tags: [ai, ai_engineering]
-    digest_tier: 3
+    enabled: false
 
   - name: ByteByteGo
     url: https://blog.bytebytego.com/feed
     category: Architecture
     tags: [software_engineering, architecture]
+    enabled: false
 
   # ── Research ─────────────────────────────────────────────────────────────────
   - name: "arXiv cs.DB/cs.AR/cs.OS"
     url: https://rss.arxiv.org/atom/cs.DB+cs.AR+cs.OS
     category: Research
     tags: [database]
+    enabled: false
 
   - name: "arXiv cs.AI/cs.CL/cs.LG"
     url: https://rss.arxiv.org/atom/cs.AI+cs.CL+cs.LG
@@ -106,45 +133,52 @@ rss:
     url: https://github.com/cockroachdb/cockroach/releases.atom
     category: Database / Release
     tags: [database]
+    enabled: false
 
   - name: TiDB Releases
     url: https://github.com/pingcap/tidb/releases.atom
     category: Database / Release
     tags: [database]
+    enabled: false
 
   - name: ShardingSphere Releases
     url: https://github.com/apache/shardingsphere/releases.atom
     category: Database / Release
     tags: [database]
+    enabled: false
 
   # ── Community ─────────────────────────────────────────────────────────────────
   - name: "HackerNews: query optimizer"
     url: https://hnrss.org/newest?q=database+query+optimizer
     category: Community
     tags: [database]
+    enabled: false
 
   - name: "HackerNews: distributed systems"
     url: https://hnrss.org/newest?q=distributed+systems
     category: Community
     tags: [software_engineering, architecture]
+    enabled: false
 
   - name: r/dataengineering
     url: https://www.reddit.com/r/dataengineering/.rss
     category: Community
     tags: [database, data_platform]
+    enabled: false
 
   # ── Video ─────────────────────────────────────────────────────────────────────
   - name: CMU Database Group
     url: https://www.youtube.com/feeds/videos.xml?channel_id=UCHnBsf2rH-K7pn09rb3qvkA
     category: Research / Video
     tags: [database]
+    enabled: false
 
   # ── AGI / Deep AI Research ───────────────────────────────────────────────────
   - name: Latent Space
     url: https://www.latent.space/feed
     category: AI / AGI
     tags: [ai, ai_research]
-    digest_tier: 2
+    enabled: false
 
   - name: SemiAnalysis
     url: https://www.semianalysis.com/feed
@@ -156,7 +190,7 @@ rss:
     url: https://gwern.net/rss.xml
     category: AI / Research
     tags: [ai, ai_research, rationality]
-    digest_tier: 1
+    enabled: false
 
   # Stephen Wolfram Writings currently fails TLS verification from the
   # homeserver container; keep disabled until the certificate chain is fixed.
@@ -169,7 +203,7 @@ rss:
     url: https://www.dwarkeshpatel.com/feed
     category: AI / Interviews
     tags: [ai, ai_research]
-    digest_tier: 1
+    enabled: false
 
   - name: LessWrong
     url: https://www.lesswrong.com/feed.xml
@@ -181,14 +215,14 @@ rss:
     url: https://astralcodexten.substack.com/feed
     category: AI / Rationality
     tags: [ai, rationality, psychology]
-    digest_tier: 1
+    enabled: false
 
   # ── AI Practice & Business ───────────────────────────────────────────────────
   - name: Simon Willison
     url: https://simonwillison.net/atom/everything/
     category: AI / Engineering
     tags: [ai, ai_engineering]
-    digest_tier: 2
+    enabled: false
 
   - name: One Useful Thing
     url: https://www.oneusefulthing.org/feed
@@ -200,12 +234,13 @@ rss:
     url: https://importai.substack.com/feed
     category: AI / Research
     tags: [ai, ai_research]
-    digest_tier: 2
+    enabled: false
 
   - name: MIT Sloan Management Review
     url: https://sloanreview.mit.edu/feed/
     category: AI / Business
     tags: [business, management]
+    enabled: false
 
   # a16z feed blocked/broken — 26+ consecutive failures (disabled 2026-04-09)
   # - name: a16z
@@ -218,63 +253,71 @@ rss:
     url: https://huggingface.co/blog/feed.xml
     category: AI / Models
     tags: [ai, ai_research, ml_research]
-    digest_tier: 3
+    enabled: false
 
   - name: Google DeepMind Blog
     url: https://deepmind.google/blog/rss.xml
     category: AI / Research
     tags: [ai, ai_research]
-    digest_tier: 3
     firecrawl_fulltext: true
+    enabled: false
 
   - name: Google AI Blog
     url: https://blog.google/technology/ai/rss/
     category: AI / Industry
     tags: [ai, ai_engineering]
-    digest_tier: 2
     firecrawl_fulltext: true
+    enabled: false
 
   # ── Newsletters ───────────────────────────────────────────────────────────────
   - name: benn.substack
     url: https://benn.substack.com/feed/
     category: Data / Strategy
     tags: [data_platform, business]
+    enabled: false
 
   - name: Software Architecture Weekly
     url: https://softwarearchitectureweekly.substack.com/feed
     category: Architecture
     tags: [software_engineering, architecture]
+    enabled: false
 
   - name: The Pragmatic Engineer
     url: https://newsletter.pragmaticengineer.com/feed
     category: Engineering
     tags: [software_engineering, engineering]
+    enabled: false
 
   - name: Curious Engineer
     url: https://vivekbansal.substack.com/feed
     category: Engineering
     tags: [software_engineering, engineering]
+    enabled: false
 
   # ── Economics ─────────────────────────────────────────────────────────────────
   - name: Marginal Revolution
     url: https://marginalrevolution.com/feed
     category: Economics
     tags: [economics]
+    enabled: false
 
   - name: Conversable Economist
     url: https://conversableeconomist.com/feed/
     category: Economics
     tags: [economics]
+    enabled: false
 
   - name: Noah Smith
     url: https://noahpinion.substack.com/feed
     category: Economics
     tags: [economics, business]
+    enabled: false
 
   - name: Matt Stoller (BIG)
     url: https://mattstoller.substack.com/feed
     category: Business / Policy
     tags: [business, management, economics]
+    digest_tier: 1
 
   # ── Anthropology / Social Thought ────────────────────────────────────────────
   - name: SAPIENS
@@ -282,12 +325,14 @@ rss:
     category: Anthropology / Society
     tags: [anthropology, sociology, culture]
     firecrawl_fulltext: true
+    digest_tier: 2
 
   - name: JSTOR Daily
     url: https://daily.jstor.org/feed/
     category: Humanities / History
     tags: [history, culture, sociology, writing]
     firecrawl_fulltext: true
+    digest_tier: 2
 
   # ── Philosophy / Culture / Psychology ─────────────────────────────────────────
   - name: Aeon
@@ -295,33 +340,39 @@ rss:
     category: Philosophy / Culture
     tags: [philosophy, culture, psychology]
     firecrawl_fulltext: true
+    digest_tier: 1
 
   - name: Psyche
     url: https://psyche.co/feed
     category: Psychology / Inner Life
     tags: [psychology, philosophy, culture]
     firecrawl_fulltext: true
+    digest_tier: 2
 
   - name: The Marginalian
     url: https://www.themarginalian.org/feed/
     category: Humanities / Cross-disciplinary
     tags: [philosophy, culture, psychology]
+    digest_tier: 1
 
   - name: Daily Stoic
     url: https://dailystoic.com/feed/
     category: Philosophy
     tags: [philosophy, psychology]
+    enabled: false
 
   # ── Buddhism ──────────────────────────────────────────────────────────────────
   - name: Tricycle
     url: https://tricycle.org/feed/
     category: Buddhism
     tags: [buddhism]
+    enabled: false
 
   - name: "Lion's Roar"
     url: https://www.lionsroar.com/feed/
     category: Buddhism
     tags: [buddhism]
+    enabled: false
 
   # ── Systems Thinking / Mental Models ──────────────────────────────────────────
   - name: Farnam Street
@@ -329,24 +380,29 @@ rss:
     category: Systems Thinking
     tags: [systems_thinking, mental_models]
     firecrawl_fulltext: true
+    digest_tier: 1
 
   - name: "HackerNews: systems thinking"
     url: https://hnrss.org/newest?q=systems+thinking
     category: Systems Thinking
     tags: [systems_thinking, mental_models]
+    enabled: false
 
   - name: "HackerNews: behavioral economics"
     url: https://hnrss.org/newest?q=behavioral+economics
     category: Behavioral Economics
     tags: [economics, psychology, systems_thinking]
+    enabled: false
 
   # ── Writing / Literature ──────────────────────────────────────────────────────
   - name: Literary Hub
     url: https://lithub.com/feed/
     category: Writing / Literature
     tags: [writing, culture]
+    digest_tier: 1
 
   - name: Longreads
     url: https://longreads.com/feed/
     category: Writing / Longform
     tags: [writing, culture]
+    digest_tier: 2

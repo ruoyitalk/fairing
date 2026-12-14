@@ -1,0 +1,327 @@
+"""First-party, same-origin reading API. Legacy book clients have read-only access."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import io
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import threading
+import time
+from typing import Literal
+from urllib.parse import urlsplit
+from zipfile import ZipFile, BadZipFile
+import tempfile
+
+from authlib.integrations.starlette_client import OAuth
+from fastapi import FastAPI, Depends, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.sessions import SessionMiddleware
+
+from fairing.web_auth import read_secret, parse_allowed_emails, homeserver_key_matches
+from . import store, sources
+from .library import Archive
+from .library import describe, file_id, render_picture, EXT, norm
+from .ranking import recommend
+
+PUBLIC = Path(__file__).parent/'web'
+AUTH = Path(os.environ['FAIRING_SECRET_DIR'])
+REDIRECT = os.environ['FAIRING_OIDC_REDIRECT_URI']
+ORIGIN = REDIRECT.split('/oauth2callback')[0]
+COOKIE = 'fairing_read'
+GOOGLE = OAuth()
+GOOGLE.register('google',client_id=read_secret(AUTH/'google_client_id'),
+                client_secret=read_secret(AUTH/'google_client_secret'),
+                server_metadata_url='https://accounts.google.com/.well-known/openid-configuration',
+                client_kwargs={'scope':'openid email profile','code_challenge_method':'S256'})
+ALLOWED = parse_allowed_emails(read_secret(AUTH/'google_allowed_emails'))
+KEY = read_secret(AUTH/'context_password')
+SIGN = hmac.digest(read_secret(AUTH/'context_session_secret').encode(),b'fairing:reading:v1','sha256').hex()
+LEGACY = os.getenv('LEGACY_KEY_DIGEST_FILE','')
+LEGACY_HASH = read_secret(LEGACY) if LEGACY else ''
+lock=threading.Lock()
+fails={}
+app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+app.add_middleware(SessionMiddleware,secret_key=SIGN,session_cookie=COOKIE,same_site='lax',
+                   max_age=30*86400,https_only=ORIGIN.startswith('https://'))
+
+
+@app.middleware('http')
+async def boundary(req:Request, call_next):
+    path=req.url.path
+    if req.method not in ('GET','HEAD') and (req.headers.get('origin')!=ORIGIN or
+             req.headers.get('X-Reading')!='1'):
+        return Response(status_code=403)
+    if req.headers.get('host','').split(':')[0]=='book.'+urlsplit(ORIGIN).hostname and path not in ('/health','/books','/books/file'):
+        return RedirectResponse(ORIGIN+'/',status_code=302)
+    result=await call_next(req)
+    result.headers['X-Content-Type-Options']='nosniff'
+    result.headers['Referrer-Policy']='no-referrer'
+    result.headers['Cache-Control']='private, no-store' if not path.startswith('/static/') else 'no-cache'
+    result.headers['Content-Security-Policy']=(
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob:; "
+      "frame-src 'self' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; worker-src 'self' blob:; "
+      "frame-ancestors 'none'; form-action 'self'; object-src 'none'; base-uri 'self'")
+    return result
+
+
+def viewer(req:Request):
+    if not req.session.get('reader'):
+        raise HTTPException(401,'请登录阅读')
+
+
+def book_client(req:Request):
+    key=req.headers.get('X-API-Key','')
+    if key and LEGACY_HASH and hmac.compare_digest(hashlib.sha256(key.encode()).hexdigest(),LEGACY_HASH):
+        return
+    viewer(req)
+
+
+@app.get('/')
+def home(req:Request):
+    return FileResponse(PUBLIC/('index.html' if req.session.get('reader') else 'login.html'))
+
+
+@app.get('/login')
+def login():
+    return RedirectResponse('/')
+
+
+@app.get('/health')
+@app.get('/_stcore/health')
+def health():
+    with store.db() as c:
+        n=c.execute("SELECT count(*) FROM files").fetchone()[0]
+    return JSONResponse({'status':'ok' if n else 'empty','books':n},status_code=200 if n else 503)
+
+
+class Login(BaseModel):
+    password:str=Field(min_length=1,max_length=1024)
+
+
+@app.post('/auth/local')
+def local(req:Request,data:Login):
+    key=req.client.host if req.client else 'unknown'
+    with lock:
+        now=time.monotonic()
+        fails[key]=[t for t in fails.get(key,[]) if now-t<300]
+        if len(fails[key])>=6:
+            raise HTTPException(429,'请稍后再试')
+        if not homeserver_key_matches(data.password,KEY):
+            fails[key].append(now)
+            raise HTTPException(403,'密钥不正确')
+        fails.pop(key,None)
+    req.session.clear()
+    req.session['reader']=True
+    return {'ok':True}
+
+
+@app.get('/auth/google')
+async def oidc(req:Request):
+    return await GOOGLE.google.authorize_redirect(req,REDIRECT)
+
+
+@app.get('/oauth2callback')
+async def callback(req:Request):
+    try:
+        token=await GOOGLE.google.authorize_access_token(req)
+        info=token['userinfo']
+        if not info.get('email_verified') or info['email'].casefold() not in ALLOWED:
+            raise ValueError()
+    except Exception:
+        req.session.clear()
+        return RedirectResponse('/?login=failed',303)
+    req.session.clear()
+    req.session['reader']=True
+    return RedirectResponse('/',303)
+
+
+@app.post('/auth/logout')
+def logout(req:Request):
+    req.session.clear()
+    return {'ok':True}
+
+
+@app.get('/books',dependencies=[Depends(book_client)])
+def compat():
+    return [{'path':f.name,'display_title':re.sub('_+',' ',f.stem),'expert_id':'unknown',
+             'format':f.suffix.lower()[1:],'size_mb':round(f.stat().st_size/1048576,2)}
+            for f in store.original_files()]
+
+
+@app.get('/books/file',dependencies=[Depends(book_client)])
+def compat_file(path:str):
+    match=next((p for p in store.original_files() if p.name==path),None)
+    if not match:
+        raise HTTPException(404)
+    return FileResponse(match,filename=match.name,content_disposition_type='inline')
+
+
+from fastapi import APIRouter
+api=APIRouter(prefix='/api/v1',dependencies=[Depends(viewer)])
+
+
+@api.get('/library')
+def library():
+    items=store.catalogue()
+    selected=recommend(items)
+    with store.db() as c:
+        feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
+    for item in items:
+        item['excerpt']=item['excerpt'][:145]
+    return {'items':items,'picks':selected,'today':store.today(),'sources':feeds}
+
+
+class Position(BaseModel):
+    mode:Literal['text','pdf','epub','comic']
+    unit:int=Field(ge=0,le=1000000)
+    offset:float=Field(ge=0,le=1)
+    percent:float=Field(ge=0,le=100)
+    cfi:str=Field(default='',max_length=2000)
+
+
+class Mark(BaseModel):
+    favorite:bool|None=None
+    want:bool|None=None
+    finished:bool|None=None
+    feedback:Literal['喜欢','收获','没兴趣','太啰嗦','不喜欢文风','']|None=None
+    position:Position|None=None
+    rev:int|None=Field(default=None,ge=0)
+
+
+@api.post('/works/{key}/state')
+def state(key:str,mark:Mark):
+    try:
+        rev=store.save(key,mark.model_dump(exclude_none=True))
+    except (KeyError,ValueError):
+        raise HTTPException(400,'内容不存在或记录无效')
+    if rev is None:
+        raise HTTPException(409,'另一台设备已有更新，重新打开即可继续')
+    return {'rev':rev}
+
+
+def work(key):
+    try:
+        return store.one(key)
+    except KeyError:
+        raise HTTPException(404,'未找到作品')
+
+
+@api.get('/works/{key}/read')
+def read(key:str,unit:int=0):
+    row=work(key)
+    if unit<0 or unit>=max(row['units'],1):
+        raise HTTPException(404,'未找到该章节')
+    if row['fmt']=='epub':
+        with ZipFile(store.path_for(row)) as z:
+            a=Archive(z)
+            return {'toc':a.toc(),'text':a.text(unit)}
+    if row['fmt']=='text':
+        return {'toc':[row['title']],'text':row['body']}
+    raise HTTPException(409,'该版本还没有可读正文')
+
+
+@api.get('/works/{key}/image')
+def image(key:str,page:int|None=None):
+    row=work(key)
+    if (page is None and not row['cover']) or (page is not None and
+            (row['fmt']!='cbz' or not 0<=page<row['units'])):
+        raise HTTPException(404)
+    try:
+        data=render_picture(store.path_for(row),page)
+    except (KeyError,ValueError,OSError,BadZipFile,IndexError):
+        raise HTTPException(404)
+    return Response(data,media_type='image/jpeg')
+
+
+@api.get('/works/{key}/file')
+def file(key:str):
+    row=work(key)
+    if row['fmt'] not in ('epub','pdf','cbz'):
+        raise HTTPException(404)
+    f=store.path_for(row)
+    return FileResponse(f,filename=f.name,media_type={'pdf':'application/pdf','cbz':'application/zip',
+                        'epub':'application/epub+zip'}[row['fmt']])
+
+
+@api.post('/works/{key}/acquire')
+def acquire(key:str):
+    work(key)
+    try:
+        if sources.acquire(key):
+            return {'ok':True}
+    except Exception:
+        pass
+    raise HTTPException(409,'没有取得可靠正文。可先加入想读，或导入已有文件。')
+
+
+class Query(BaseModel):
+    q:str=Field(min_length=1,max_length=60)
+
+
+@api.post('/lookup')
+def lookup(query:Query):
+    if not norm(query.q):
+        raise HTTPException(400,'请输入书名')
+    return sources.lookup(query.q.strip())
+
+
+@api.post('/want')
+def want(query:Query):
+    title=query.q.strip()
+    if not norm(title):
+        raise HTTPException(400,'请输入书名')
+    ident=store.uid('want:'+norm(title))
+    with store.db() as c:
+        store.upsert(c,dict(id=ident,title=title,kind='book',fmt='wanted',source='我的书单'))
+    store.save(ident,{'want':True})
+    return {'id':ident}
+
+
+@api.post('/import')
+def upload(file:UploadFile):
+    name=Path(file.filename or '').name
+    ext=Path(name).suffix.lower()
+    if ext not in EXT:
+        raise HTTPException(400,'支持 EPUB、PDF、CBZ')
+    with tempfile.NamedTemporaryFile(dir=store.imports(),suffix=ext,delete=False) as f:
+        path=Path(f.name)
+        try:
+            while block:=file.file.read(1024*1024):
+                if f.tell()+len(block)>180*1024*1024:
+                    raise HTTPException(413,'文件超过 180 MB')
+                f.write(block)
+            f.close()
+            ident=file_id(path)
+            with store.db() as c:
+                if c.execute('SELECT 1 FROM works WHERE id=? AND active=1',(ident,)).fetchone():
+                    return {'id':ident,'duplicate':True}
+            try:
+                if ext=='.pdf':
+                    with path.open('rb') as pdf:
+                        if not pdf.read(5)==b'%PDF-':
+                            raise ValueError()
+                item=describe(path,ident)
+            except Exception:
+                raise HTTPException(422,'文件无法解析，请检查格式或加密状态')
+            if item['title']==path.stem:
+                item['title']=Path(name).stem[:140]
+            target=store.imports()/(ident+ext)
+            item.update(location=target.name,source='手动导入')
+            with store.db() as c:
+                os.replace(path,target)
+                store.upsert(c,item)
+                c.execute("""UPDATE state SET want=0 WHERE work IN
+                    (SELECT id FROM works WHERE title=? AND fmt IN ('wanted','listing'))""",(item['title'],))
+            return {'id':ident,'duplicate':False}
+        finally:
+            path.unlink(missing_ok=True)
+
+
+app.include_router(api)
+app.mount('/static',StaticFiles(directory=PUBLIC),name='static')

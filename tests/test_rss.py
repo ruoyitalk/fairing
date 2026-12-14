@@ -1,4 +1,4 @@
-"""Tests for fairing/rss.py — disabled source filtering, CJK exclusion, date parsing."""
+"""Tests for fairing/rss.py — disabled source filtering, Chinese reading, date parsing."""
 import pytest
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timezone, timedelta
@@ -103,8 +103,8 @@ def test_fetch_rss_includes_recent_articles():
 
 # ── CJK filtering ─────────────────────────────────────────────────────────────
 
-def test_fetch_rss_excludes_cjk_dominant_articles():
-    """Articles where >25% of chars are CJK should be skipped."""
+def test_fetch_rss_keeps_chinese_articles():
+    """Chinese reporting belongs in the same reading catalogue."""
     from fairing.rss import fetch_rss
     cjk_title   = "这是一篇中文文章" * 5       # >25% CJK
     entry = _fake_entry(title=cjk_title, summary=cjk_title)
@@ -112,7 +112,7 @@ def test_fetch_rss_excludes_cjk_dominant_articles():
     with patch("fairing.rss._fetch_with_retry") as mock_fetch:
         mock_fetch.return_value = _fake_feed([entry])
         articles = fetch_rss([src])
-    assert articles == []
+    assert [row['title'] for row in articles] == [cjk_title]
 
 
 def test_fetch_rss_allows_mostly_english():

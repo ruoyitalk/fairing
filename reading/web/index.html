@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f8f7f2">
+<title>若呓阅读</title>
+<link rel="icon" href="/static/mark.svg">
+<link rel="stylesheet" href="/static/site.css">
+<script type="module" src="/static/home.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#home"><img src="/static/mark.svg" alt="">若呓阅读</a>
+  <nav aria-label="主导航">
+    <a href="#home">今日</a><a href="#discover">发现</a><a href="#shelf">书架</a><a href="#search">搜索</a>
+  </nav>
+  <button class="quiet" data-do="options">设置</button>
+</header>
+<main id="app" aria-live="polite"><p>正在翻开书架…</p></main>
+<dialog id="panel" aria-label="内容详情"></dialog>
+<section id="reader" hidden aria-label="阅读器"></section>
+<div role="status" id="toast" hidden></div>
+<input type="file" id="pick" accept=".epub,.pdf,.cbz" hidden>
+</body></html>

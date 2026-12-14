@@ -1,0 +1,23 @@
+# The accepted, CPU-only Fairing base includes the scheduled collector and test runtime.
+ARG BASE=fairing:1f86c523ce47
+FROM ${BASE}
+USER root
+COPY wheels /tmp/wheels/
+RUN pip install --no-cache-dir --no-index --no-deps /tmp/wheels/*.whl \
+    && python -c 'import fastapi, bs4, uvicorn, authlib, PIL, multipart' \
+    && rm -rf /tmp/wheels
+ARG REVISION
+LABEL org.opencontainers.image.revision="${REVISION}"
+WORKDIR /app
+COPY fairing/ ./fairing/
+COPY reading/ ./reading/
+COPY assets/ ./reading/web/vendor/
+COPY config/ ./config/
+COPY deploy/ ./deploy/
+COPY tests/ ./tests/
+COPY main.py streamlit_app.py docker-entrypoint.sh deploy.sh ./
+ENV PYTHONDONTWRITEBYTECODE=1 READING_DIR=/data/reading BOOKS_DIR=/app/books
+USER 1000:1000
+ENTRYPOINT []
+CMD ["python","-m","uvicorn","reading.app:app","--host","0.0.0.0","--port","8501","--no-access-log","--no-server-header"]
+HEALTHCHECK --interval=30s --timeout=8s --start-period=20s --retries=3 CMD python -m fairing.runtime_probe >/dev/null && curl -fsS http://127.0.0.1:8501/health >/dev/null

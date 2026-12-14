@@ -1,0 +1,141 @@
+"""Real requests against an isolated catalogue, never the mounted production library."""
+import io
+from pathlib import Path
+from zipfile import ZipFile
+import hashlib
+import importlib
+
+from PIL import Image
+from fastapi.testclient import TestClient
+import pytest
+
+from reading import store, sources
+from reading.library import file_id
+from reading.store import original_files
+from reading.ranking import recommend
+
+ORIGIN='https://reading.test'
+HEADERS={'Origin':ORIGIN,'X-Reading':'1'}
+
+
+def sample(directory):
+    directory.mkdir(exist_ok=True)
+    with ZipFile(directory/'归来.epub','w') as z:
+        z.writestr('mimetype','application/epub+zip')
+        z.writestr('META-INF/container.xml','<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
+        z.writestr('book.opf','''<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>小城故事</dc:title><dc:creator>林宁</dc:creator></metadata>
+          <manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+          <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest>
+          <spine><itemref idref="a"/><itemref idref="b"/></spine></package>''')
+        for tag in ('a','b'):
+            z.writestr(tag+'.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><body><p>第一天</p>'+
+                '<p>街坊们在小城里开了一家旅店。有人来了，有人走了。</p>'*72+
+                '<script>bad()</script><p>回来&nbsp;了</p></body></html>')
+    out=io.BytesIO()
+    Image.new('RGB',(80,125),'#335566').save(out,'PNG')
+    with ZipFile(directory/'岛上.cbz','w') as z:
+        for n in (12,2,3):
+            z.writestr(str(n)+'.png',out.getvalue())
+    output=directory/'测试.pdf'
+    Image.new('RGB',(100,100),'white').save(output,'PDF')
+
+
+@pytest.fixture()
+def instance(tmp_path,monkeypatch):
+    original=tmp_path/'books'
+    sample(original)
+    secret=tmp_path/'secrets'
+    secret.mkdir()
+    for s in ['context_session_secret','google_client_id','google_client_secret','context_password','google_allowed_emails']:
+        (secret/s).write_text('fixture-'+s)
+    (secret/'hash').write_text(hashlib.sha256(b'local-fixture').hexdigest())
+    for k,v in dict(READING_DIR=tmp_path/'data',BOOKS_DIR=original,FAIRING_SECRET_DIR=secret,
+                    LEGACY_KEY_DIGEST_FILE=secret/'hash',FAIRING_OIDC_REDIRECT_URI=ORIGIN+'/oauth2callback').items():
+        monkeypatch.setenv(k,str(v))
+    store.index()
+    sources.seed()
+    from reading import app
+    return importlib.reload(app).app
+
+
+def browser(app):
+    client=TestClient(app,base_url=ORIGIN,headers=HEADERS)
+    assert client.post('/auth/local',json={'password':'fixture-context_password'}).status_code==200
+    return client
+
+
+def test_identity_and_legacy(instance):
+    a=TestClient(instance,base_url=ORIGIN)
+    assert a.get('/api/v1/library').status_code==401
+    assert a.post('/auth/local',json={'password':'fixture-context_password'}).status_code==403
+    assert a.get('/books').status_code==401
+    headers={'X-API-Key':'local-fixture'}
+    assert len(a.get('/books',headers=headers).json())==3
+    assert a.get('/api/v1/library',headers=headers).status_code==401
+    assert a.get('/books/file',params={'path':'../other.pdf'},headers=headers).status_code==404
+    b=browser(instance)
+    assert b.get('/').status_code==200
+    assert b.post('/auth/logout').status_code==200
+    assert b.get('/api/v1/library').status_code==401
+
+
+def test_formats_and_continue(instance):
+    a,b=browser(instance),browser(instance)
+    items=a.get('/api/v1/library').json()['items']
+    works={x['fmt']:x['id'] for x in items}
+    path='/api/v1/works/'+works['epub']
+    info=a.get(path+'/read?unit=1').json()
+    assert len(info['toc'])==2 and '回来' in info['text'] and 'bad()' not in info['text']
+    assert a.get(path+'/read?unit=2').status_code==404
+    assert a.get('/api/v1/works/'+works['cbz']+'/image?page=0').content[:2]==b'\xff\xd8'
+    pdf=a.get('/api/v1/works/'+works['pdf']+'/file',headers={'Range':'bytes=0-3'})
+    assert pdf.status_code==206 and pdf.content==b'%PDF'
+    pos={'mode':'text','unit':1,'offset':0.4,'percent':70}
+    assert a.post(path+'/state',json={'position':pos,'rev':0}).json()['rev']==1
+    assert b.post(path+'/state',json={'position':pos,'rev':0}).status_code==409
+    assert b.post(path+'/state',json={'favorite':True,'feedback':'收获'}).status_code==200
+    original={p.name:file_id(p) for p in original_files()}
+    assert store.index()['parsed']==0
+    data=b.get('/api/v1/library').json()
+    x=next(i for i in data['items'] if i['id']==works['epub'])
+    assert x['position']['unit']==1 and x['position']['offset']==0.4 and x['favorite']
+    assert x['id'] not in data['picks']
+    assert original=={p.name:file_id(p) for p in original_files()}
+
+
+def test_import_and_selection(instance,monkeypatch):
+    a=browser(instance)
+    submit=lambda name,data:a.post('/api/v1/import',files={'file':(name,data)})
+    assert submit('invalid.epub',b'broken').status_code==422
+    payload=(store.books()/'归来.epub').read_bytes()
+    assert submit('other.epub',payload).json()['duplicate']
+    assert submit('novel.pdf',b'%PDF-1.4 test').json()['duplicate'] is False
+    assert a.post('/api/v1/want',json={'q':'一本没有的书'}).status_code==200
+    item=sources.wiki_item('孔乙己','孔乙己')
+    monkeypatch.setattr(sources,'fetch',lambda *a,**kw: b'<html>No content</html>')
+    url='/api/v1/works/'+item['id']
+    assert a.post(url+'/acquire',json={}).status_code==409
+    page='<div class="mw-parser-output">'+'<p>故事里的小镇，一年过去了。</p>'*70+'</div>'
+    monkeypatch.setattr(sources,'fetch',lambda *a,**kw:page.encode())
+    assert a.post(url+'/acquire',json={}).status_code==200
+    monkeypatch.setattr(sources,'fetch',lambda *a,**kw:pytest.fail('reader must be local'))
+    assert '小镇' in a.get(url+'/read').json()['text']
+
+
+def test_discovery_is_local_and_explainable(instance):
+    with store.db() as c:
+        for idx,topic in enumerate(['家族命运','反转悬疑','历史人物','企业商业','公司生意','工作技巧','模型内核','城市生活']):
+            store.upsert(c,dict(id=store.uid(topic),kind='article',title=topic,fmt='text',
+                            source=str(idx),body='正文',excerpt='一群人做了不同的选择。'*10))
+    items=store.catalogue()
+    got=recommend(items)
+    assert len(got)==5 and len(set(got))==5 and got==recommend(items)
+    assert store.uid('模型内核') not in got
+    store.save(got[0],{'feedback':'没兴趣'})
+    assert got[0] not in recommend(store.catalogue())
+
+
+def test_public_list_parsing():
+    raw=b'<script type="application/ld+json">{"itemListElement":[{"url":"https://www.thepaper.cn/newsDetail_forward_102","name":"title","datePublished":"2026-01-01"}]}</script>'
+    assert sources.paper_entries(raw)==[('https://www.thepaper.cn/newsDetail_forward_102','title','2026-01-01')]

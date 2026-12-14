@@ -37,26 +37,6 @@ _ARXIV_PREFIX = re.compile(
     r"^arXiv:\S+\s+Announce Type:\s+[\w-]+\s+Abstract:\s*", re.IGNORECASE
 )
 
-# CJK Unicode block (covers most Chinese/Japanese/Korean characters)
-_CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]")
-
-# Pipeline is English-only. Articles with >25% CJK characters are excluded.
-_CJK_THRESHOLD = 0.25
-
-
-def _is_cjk_dominant(text: str) -> bool:
-    """Return True if more than CJK_THRESHOLD of characters are CJK.
-
-    The scoring model (all-MiniLM-L6-v2) is English-biased.
-    The entire pipeline — MD, NotebookLM, embeddings — assumes English input.
-    Chinese articles are excluded at ingestion to maintain consistency.
-    """
-    if not text:
-        return False
-    cjk_count = len(_CJK_RE.findall(text))
-    return cjk_count / len(text) > _CJK_THRESHOLD
-
-
 @contextmanager
 def _socket_timeout(seconds: int):
     old = socket.getdefaulttimeout()
@@ -251,17 +231,12 @@ def fetch_rss(sources: list[RssSource],
         _clear_feed_error(source.name)
 
         count = 0
-        skipped_cjk = 0
         for entry in feed.entries:
             pub = _parse_entry_date(entry)
             if pub and pub < cutoff:
                 continue
             title   = entry.get("title", "").strip()
             excerpt = _clean_excerpt(getattr(entry, "summary", "") or "", source.name)
-            # Enforce English-only pipeline: exclude CJK-dominant articles
-            if _is_cjk_dominant(title + " " + excerpt):
-                skipped_cjk += 1
-                continue
             articles.append({
                 "source": source.name,
                 "information_class": source.information_class,
@@ -275,9 +250,6 @@ def fetch_rss(sources: list[RssSource],
             })
             count += 1
 
-        if skipped_cjk:
-            logger.info("[%s] skipped %d CJK-dominant article(s) (English-only pipeline)",
-                        source.name, skipped_cjk)
         logger.info("[%s] %d articles (lookback %dh, feed total %d)",
                     source.name, count, effective_hours, len(feed.entries))
 

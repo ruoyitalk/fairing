@@ -3,6 +3,13 @@
 # stay on the homeserver; the release directory is immutable.
 
 set -euo pipefail
+if [[ ${1:-} == reading-stage ]]; then
+  exec bash "$(dirname "$0")/deploy/reading-stage.sh"
+fi
+if [[ ${1:-} != legacy-recovery ]]; then
+  echo "Use ./deploy.sh reading-stage for the reading application. Legacy deployment is recovery only." >&2
+  exit 2
+fi
 
 DEPLOY_HOST="${FAIRING_DEPLOY_HOST:-homeserver-cf}"
 SSH_KEY="${FAIRING_DEPLOY_SSH_KEY:-}"
