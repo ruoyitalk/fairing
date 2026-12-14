@@ -24,7 +24,18 @@ def session():
     return s
 
 
-def run(readonly):
+def isolated():
+    # Only reading-runtime.stage uses this exact loopback origin and a scratch
+    # Fairing data volume. Production and HTTPS trials must not write fixtures.
+    if base!=local:
+        return False
+    return any(line.split()[1:3]==['/data/fairing','tmpfs']
+               for line in Path('/proc/mounts').read_text().splitlines())
+
+
+def run(readonly=True):
+    if not readonly and not isolated():
+        raise RuntimeError('Write checks require an isolated reading candidate')
     for attempt in range(28):
         try:
             if requests.get(local+'/health',timeout=2).status_code==200:break
@@ -36,10 +47,18 @@ def run(readonly):
     assert requests.get(local+'/api/v1/requests').status_code==401
     a=session()
     assert '若呓阅读' in a.get(base+'/').content.decode()
-    for f in ['site.css','home.js','reader.js','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
+    for f in ['site.css','home.js','reader.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
         r=a.get(base+'/static/'+f)
         assert r.status_code==200 and len(r.content)>500,(f,r.status_code)
     data=a.get(base+'/api/v1/library').json()
+    weekly=data['weekly']
+    assert len(weekly['films'])==5 and weekly['lab'] in ('time','life','vote','road')
+    assert all(row['choices'] for row in weekly['films'])
+    for lab in ('time','life','vote','road'):
+        r=a.get(base+'/api/v1/labs/'+lab+'/download')
+        assert r.status_code==200 and 'attachment;' in r.headers['content-disposition']
+        assert 'mountLab' in r.text and 'fetch(' not in r.text and 'https://' not in r.text
+    print('verified weekly picks and four self-contained tools')
     items=data['items']
     books=[x for x in items if x['source']=='家庭藏书']
     articles=[x for x in items if x['kind']=='article']
@@ -137,4 +156,5 @@ def run(readonly):
     assert a.get(base+'/api/v1/library').status_code==401
     print('two sessions, stale-write, comic, external-to-local text, logout verified')
 
-run('--read-only' in sys.argv)
+if __name__=='__main__':
+    run(readonly='--read-only' in sys.argv or base!=local)

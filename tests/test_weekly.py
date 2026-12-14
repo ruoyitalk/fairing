@@ -1,4 +1,6 @@
 import re
+import runpy
+from pathlib import Path
 from datetime import date, timedelta
 
 import pytest
@@ -48,3 +50,18 @@ def test_tools_are_self_contained():
         assert not any(x in page for x in ('src=', 'https://', '/api/', 'fetch(', 'localStorage', 'sessionStorage'))
     with pytest.raises(KeyError):
         takeaway('../book')
+
+
+def test_acceptance_import_is_inert_and_live_writes_refused(monkeypatch):
+    monkeypatch.setenv('FAIRING_OIDC_REDIRECT_URI','https://reading.test/oauth2callback')
+    check=runpy.run_path(str(Path(__file__).resolve().parents[1]/'deploy/reading-check.py'))
+    assert check['run'].__defaults__==(True,)
+    assert not check['isolated']()
+    with pytest.raises(RuntimeError,match='isolated reading candidate'):
+        check['run'](readonly=False)
+    monkeypatch.setenv('FAIRING_OIDC_REDIRECT_URI','http://127.0.0.1:8501/oauth2callback')
+    sandbox=runpy.run_path(str(Path(__file__).resolve().parents[1]/'deploy/reading-check.py'))
+    monkeypatch.setattr(Path,'read_text',lambda self:'disk /data/fairing ext4 rw 0 0')
+    assert not sandbox['isolated']()
+    monkeypatch.setattr(Path,'read_text',lambda self:'tmpfs /data/fairing tmpfs rw 0 0')
+    assert sandbox['isolated']()
