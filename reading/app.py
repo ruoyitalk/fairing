@@ -149,17 +149,24 @@ def logout(req:Request):
 
 @app.get('/books',dependencies=[Depends(book_client)])
 def compat():
-    return [{'path':f.name,'display_title':re.sub('_+',' ',f.stem),'expert_id':'unknown',
+    # Keep prior list payloads and saved /books/file links usable, including their
+    # original container paths. Only exact current library members can be served.
+    labels=('nan_huaijin','xingyun','wang_xiaobo','xiang_biao','jung','wu_xiaobo',
+            'xu_xiaonian','karpathy','fowler')
+    return [{'path':'/app/books/'+f.name,'display_title':re.sub('_+',' ',f.stem).strip(),
+             'expert_id':next((key for key in labels if key in f.stem.lower()),'unknown'),
              'format':f.suffix.lower()[1:],'size_mb':round(f.stat().st_size/1048576,2)}
             for f in store.original_files()]
 
 
 @app.get('/books/file',dependencies=[Depends(book_client)])
 def compat_file(path:str):
-    match=next((p for p in store.original_files() if p.name==path),None)
+    match=next((p for p in store.original_files() if path in (p.name,'/app/books/'+p.name)),None)
     if not match:
         raise HTTPException(404)
-    return FileResponse(match,filename=match.name,content_disposition_type='inline')
+    media={'.pdf':'application/pdf','.epub':'application/epub+zip','.cbz':'application/zip'}
+    return FileResponse(match,filename=match.name,content_disposition_type='inline',
+                        media_type=media[match.suffix.lower()])
 
 
 from fastapi import APIRouter

@@ -71,7 +71,15 @@ def test_identity_and_legacy(instance):
     assert a.post('/auth/local',json={'password':'fixture-context_password'}).status_code==403
     assert a.get('/books').status_code==401
     headers={'X-API-Key':'local-fixture'}
-    assert len(a.get('/books',headers=headers).json())==3
+    entries=a.get('/books',headers=headers).json()
+    assert len(entries)==3
+    assert all(item['path'].startswith('/app/books/') for item in entries)
+    first=entries[0]['path']
+    original=a.get('/books/file',params={'path':first},headers=headers)
+    assert original.status_code==200
+    assert a.get('/books/file',params={'path':Path(first).name},headers=headers).content==original.content
+    assert a.get('/books/file',params={'path':'/app/books/../'+Path(first).name},headers=headers).status_code==404
+    assert a.get('/books/file',params={'path':first}).status_code==401
     assert a.get('/api/v1/library',headers=headers).status_code==401
     assert a.get('/books/file',params={'path':'../other.pdf'},headers=headers).status_code==404
     b=browser(instance)

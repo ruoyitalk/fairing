@@ -43,7 +43,11 @@ def run(readonly):
     books=[x for x in items if x['source']=='家庭藏书']
     articles=[x for x in items if x['kind']=='article']
     print('catalogue',len(books),'articles',len(articles),'picks',len(data['picks']),'sources',[(s['source'],s['articles']) for s in data['sources'] if s['articles']])
-    assert len(a.get(base+'/books').json())==len([p for p in Path('/app/books').iterdir() if p.suffix.lower() in ('.epub','.pdf','.cbz')])
+    old_list=a.get(base+'/books').json()
+    assert {x['path'] for x in old_list}=={str(p) for p in Path('/app/books').iterdir()
+                  if p.is_file() and not p.is_symlink() and p.suffix.lower() in ('.epub','.pdf','.cbz')}
+    assert a.get(base+'/books/file',params={'path':old_list[0]['path']},
+                 headers={'Range':'bytes=0-3'}).status_code==206
     assert len(articles)>0 and len(data['picks'])>=3
     api=base+'/api/v1/works/'
     assert len(a.get(api+articles[0]['id']+'/read').json()['text'])>=800

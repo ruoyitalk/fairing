@@ -4,7 +4,9 @@
 
 **ruoyi_talk** · v1.0.0 · MIT
 
-fairing 是个人 AI 资讯入口。订阅源负责采集，文章库保留已收录内容，日摘从近期文章里按来源、时间和标注选出少量值得读的文章。个人模型只有在标注量和验证结果达标后才参与排序。
+Fairing 把家庭藏书、漫画和文章合在一个网页里。登录后先看今天的推荐，也能从上次停下的地方继续。阅读进度和反馈存在家里的服务器上。原资讯采集、历史索引和 Payload 队列保留。
+
+[阅读网页的使用、数据和运维说明](docs/READING_zh.md)
 
 ---
 
@@ -64,10 +66,10 @@ python main.py
 
 进入 Shell 后：`\r` 运行首次日报。`\rate` 是可选的文章标注，不再阻断下一次日报。
 
-免费本地阅读器试点可导出 15 个公开 AI 订阅源，导入自托管 Miniflux 或 FreshRSS；该导出不读取 `sources.local.yaml` 中的私有源：
+如需其他阅读器，可导出 14 个公开订阅，导入自托管 Miniflux 或 FreshRSS。导出程序不会读取 `sources.local.yaml` 中的私有源。
 
 ```bash
-python -m fairing.opml --output /tmp/fairing-ai-pilot.opml
+python -m fairing.opml --output /tmp/fairing-reading.opml
 ```
 
 非交互式 / cron 用法：

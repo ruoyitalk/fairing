@@ -4,7 +4,7 @@
 
 **ruoyi_talk** · v1.0.0 · MIT
 
-fairing is a personal AI news reader. It collects configured feeds into a searchable article library and selects a short daily digest using source scope, recency, diversity, and feedback. A personal classifier contributes to ranking only after enough labels and validation.
+Fairing combines books, comics and articles in one web reader. It stores reading progress and feedback on the home server. The daily collector, historical index and Payload queue remain available. See the [web reader guide](docs/READING_zh.md) for the API, storage and release procedure.
 
 ---
 
@@ -18,7 +18,7 @@ fairing is a personal AI news reader. It collects configured feeds into a search
 | [docs/BACKUP.md](docs/BACKUP.md) | Backup and restore reference |
 | [docs/PAYLOAD.md](docs/PAYLOAD.md) | Payload queue integration: `\ps`, `\sd`, `\pd` |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Full operations manual: all commands, troubleshooting |
-| [docs/FREE_READER_PILOT.md](docs/FREE_READER_PILOT.md) | Local Miniflux/FreshRSS comparison with public AI feeds |
+| [docs/FREE_READER_PILOT.md](docs/FREE_READER_PILOT.md) | Local Miniflux/FreshRSS comparison with public feeds |
 
 ---
 
@@ -71,12 +71,12 @@ For cron / non-interactive use:
 python main.py run [--chinese] [--no-mail] [--no-md] [--no-notebook]
 ```
 
-For a free local reader trial, export the reviewed 15 public AI feeds and
+For a free local reader trial, export the 14 public reading feeds and
 import the OPML into self-hosted Miniflux or FreshRSS. This command never reads
 `sources.local.yaml` or exports private feeds:
 
 ```bash
-python -m fairing.opml --output /tmp/fairing-ai-pilot.opml
+python -m fairing.opml --output /tmp/fairing-reading.opml
 ```
 
 ---

@@ -3,10 +3,10 @@
 The existing Fairing daily digest remains the baseline. Compare [Miniflux's
 official Docker setup](https://miniflux.app/docs/docker.html) and [FreshRSS's
 official Docker setup](https://github.com/FreshRSS/FreshRSS/blob/edge/Docker/README.md)
-with the same 15 public AI feeds. Export the reviewed feed list with:
+with the active public reading feeds. The original 15-source AI selection is historical. Export the current list with
 
 ```bash
-python3 -m fairing.opml --output /private/local/path/ai-pilot.opml
+python3 -m fairing.opml --output /private/local/path/reading.opml
 ```
 
 The exporter reads only tracked `config/sources.yaml`. It refuses private feed
