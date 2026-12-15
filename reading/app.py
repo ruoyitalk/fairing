@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from fairing.web_auth import read_secret, parse_allowed_emails, homeserver_key_matches
-from . import store, sources, orders, catalogue, translation, shelf
+from . import store, sources, orders, catalogue, translation, shelf, market, guide
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import recommend, local_history
@@ -210,13 +210,15 @@ def library():
     order=[]
     offers=shelf.prepare(items)
     selected=recommend(items, day, reading_order=order, history=local_history(),offers=offers)
+    shelf.match_notices([x for x in items if x.get('notice') and x['want'] and not x['dismissed']],items)
     with store.db() as c:
         feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
     for item in items:
         item['excerpt']=item['excerpt'][:145]
     weekly=edition(day)
     weekly['seerr']='https://movie.'+urlsplit(ORIGIN).hostname
-    return {'items':items,'offers':offers,'catalogue':catalogue.overview(),'picks':selected,'readingOrder':order,'today':day,'sources':feeds,'weekly':weekly}
+    return {'items':items,'offers':offers,'catalogue':catalogue.overview(),'market':market.overview(),
+            'picks':selected,'readingOrder':order,'today':day,'sources':feeds,'weekly':weekly}
 
 
 @api.get('/labs/{key}/download')
@@ -232,19 +234,37 @@ def download_lab(key:str):
 
 
 class CatalogueQuery(BaseModel):
+    view:Literal['','recent','mainland','isbn','hk','novels','nonfiction']=''
+    category:Literal['','小说','漫画','文学','人文历史','商业','社会','科学','心理','纪实','人物','散文','书讯']=''
     exact:bool=False
     q:str=Field(default='',max_length=160)
     kind:Literal['','book','comic']=''
-    origin:Literal['','pg','pepper','xkcd','ia']=''
+    origin:Literal['','pg','wiki','pepper','xkcd','ia']=''
     language:Literal['','中文','英文']=''
     offset:int=Field(default=0,ge=0,le=500000)
 
 
 @api.post('/catalogue')
 def catalogue_search(query:CatalogueQuery):
-    editions=catalogue.find(query.q,query.kind,query.origin,query.offset,limit=19,exact=query.exact,language=query.language)
-    return {'results':[catalogue.public(row) for row in editions[:18]],
+    # Only downloadable editions may resolve a request. A book announced by a
+    # publisher or reported by a library is not a download provider.
+    if (query.view in market.PROVIDERS or query.view=='mainland') and not query.exact:
+        items=shelf.notice_candidates()
+        skip=[r['id'] for r in items if r['feedback'] in ('没兴趣','太啰嗦','不喜欢文风')]
+        rows=market.find(query.q,query.view,query.kind,query.offset,19,query.category,skip)
+        shelf.match_notices(rows,items)
+        return {'results':rows[:18],'more':len(rows)>18,'counts':catalogue.stats()}
+    skip=() if query.q or query.exact else shelf.rejected_editions()
+    editions=catalogue.find(query.q,query.kind,query.origin,query.offset,limit=19,
+                            exact=query.exact,language=query.language,recent=query.view=='recent',exclude=skip)
+    result={'results':[catalogue.public(row) for row in editions[:18]],
             'more':len(editions)>18,'counts':catalogue.stats()}
+    if query.q and not (query.offset or query.view or query.exact or query.origin or query.language):
+        extra=market.find(query.q,kind=query.kind,limit=6)
+        if extra:
+            shelf.match_notices(extra,shelf.notice_candidates())
+        result['notices']=extra
+    return result
 
 
 class Selection(BaseModel):
@@ -268,6 +288,8 @@ def request_work(choice:Selection):
             source=work(choice.work)
             if source['fmt'] not in ('listing','wanted'):
                 raise HTTPException(409,'已可直接阅读')
+            if source['source'] in market.ANNOUNCEMENTS:
+                raise HTTPException(409,'只有书目，请先选择可获取的版本')
             row=orders.wanted(source['title'],source['kind'],source['author'],source['id'])
         else:
             row=orders.wanted(choice.title,choice.kind)
@@ -333,7 +355,7 @@ def text_unit(row,unit):
     if row['fmt']=='epub' and not row['body']:
         with ZipFile(store.path_for(row)) as z:
             a=Archive(z)
-            return {'toc':a.toc(),'text':a.text(unit)}
+            return {'toc':a.toc(),'text':a.text(unit),'firstText':a.first_text(row['preview'])}
     if row['fmt']=='text':
         return {'toc':[row['title']],'text':row['body']}
     raise HTTPException(409,'该版本还没有可读正文')
@@ -345,6 +367,10 @@ def read(key:str,unit:int=0):
     content=text_unit(row,unit)
     if translation.public_text(row):
         content['publicRevision']=translation.digest(content['text'])
+        if row['fmt']=='epub':
+            simple=guide.simplified_edition(row['title'],content['text'])
+            if simple:
+                content['simplified']=simple
     return content
 
 
@@ -408,15 +434,22 @@ def lookup(query:Query):
     return sources.lookup(query.q.strip())
 
 
+class Wish(Query):
+    kind:Literal['book','comic']='book'
+
+
 @api.post('/want')
-def want(query:Query):
+def want(query:Wish):
     title=query.q.strip()
     if not norm(title):
         raise HTTPException(400,'请输入书名')
-    ident=store.uid('want:'+norm(title))
+    prefix='want:' if query.kind=='book' else 'want-comic:'
+    ident=store.uid(prefix+norm(title))
     with store.db() as c:
-        store.upsert(c,dict(id=ident,title=title,kind='book',fmt='wanted',source='我的书单'))
-    store.save(ident,{'want':True})
+        store.upsert(c,dict(id=ident,title=title,kind=query.kind,fmt='wanted',source='我的书单'))
+        c.execute("""INSERT INTO state(work,want) VALUES(?,1) ON CONFLICT(work) DO UPDATE
+                     SET want=1,feedback=CASE WHEN feedback IN ('没兴趣','太啰嗦','不喜欢文风')
+                     THEN '' ELSE feedback END""",(ident,))
     return {'id':ident}
 
 
@@ -450,11 +483,11 @@ def upload(file:UploadFile):
                 item['title']=Path(name).stem[:140]
             target=store.imports()/(ident+ext)
             item.update(location=target.name,source='手动导入')
+            # A shared title alone cannot clear another edition's reminder.
+            # The next library response checks title, author and media type.
             with store.db() as c:
                 os.replace(path,target)
                 store.upsert(c,item)
-                c.execute("""UPDATE state SET want=0 WHERE work IN
-                    (SELECT id FROM works WHERE title=? AND fmt IN ('wanted','listing'))""",(item['title'],))
             return {'id':ident,'duplicate':False}
         finally:
             path.unlink(missing_ok=True)

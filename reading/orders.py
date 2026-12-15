@@ -35,7 +35,7 @@ def as_client(row):
         result['note']='正在下载'
     return result | {
         'title':selected['title'],'kind':selected['kind'],'author':selected.get('author',''),
-        'source':catalogue.public(selected)['source'] if selected.get('origin') else '按标题查找'}
+        'source':catalogue.public(selected)['source'] if selected.get('origin') else selected.get('source','按标题查找')}
 
 
 def active():
@@ -64,13 +64,23 @@ def submit(selected,replace=''):
                 raise KeyError()
             wanted=json.loads(prior[0])
             if (selected['kind']!=wanted['kind'] or
-                    catalogue.normalized(wanted['title']) not in (selected['exact'],selected['alias'])):
+                    not catalogue.exact_title(selected,wanted['title'])):
                 raise KeyError()
             c.execute("UPDATE reading_requests SET status='cancelled',updated=? WHERE id=?",(now,replace))
             selected=dict(selected,work=wanted.get('work',''))
         old=c.execute('SELECT * FROM reading_requests WHERE id=?',(key,)).fetchone()
         if old and old['status']!='cancelled':
             return as_client(old)
+        if selected.get('origin')=='wiki':
+            # Keep queued requests usable by the previous reader on rollback.
+            # Materialize a single listing only after its explicit selection.
+            listing=sources.wiki_item(selected['title'],selected['ref'])
+            if listing['id']!=key:
+                raise KeyError()
+            listing['author']=selected['author']
+            if not c.execute('SELECT 1 FROM works WHERE id=?',(key,)).fetchone():
+                store.upsert(c,listing)
+            selected=dict(listing,work=selected.get('work',''))
         c.execute("""INSERT OR REPLACE INTO reading_requests(id,selection,status,due,updated)
             VALUES(?,?,'queued',?,?)""",(key,json.dumps(selected,ensure_ascii=False),now,now))
         result=as_client(c.execute('SELECT * FROM reading_requests WHERE id=?',(key,)).fetchone())
@@ -129,6 +139,8 @@ def finish(c,job,key):
     c.execute("""UPDATE reading_requests SET status='ready',work=?,note='已入库',updated=?,due=0,
         token='' WHERE id=?""",(key,int(time.time()),job['id']))
     requested=json.loads(job['selection'])
+    if key in (requested.get('id'),requested.get('work')):
+        c.execute('UPDATE state SET want=0 WHERE work=?',(key,))
     # A saved catalogue listing and the actual file have different identities.
     # Carry explicit intent forward only when it refers to this exact choice.
     for ref in {requested.get('work'),requested.get('id')} - {key,None,''}:
@@ -151,13 +163,16 @@ def same_author(row,wanted):
 def resolve(job,requested):
     if requested.get('origin'):
         return requested
+    if requested.get('source')=='维基文库':
+        return requested
     # Never choose a different volume or author based on partial text similarity.
     title=catalogue.normalized(requested['title'])
     with store.db() as c:
         rows=c.execute("""SELECT id,title,author,source,fmt FROM works
-                     WHERE active=1 AND kind=? AND fmt!='wanted'""",(requested['kind'],)).fetchall()
+                     WHERE active=1 AND kind=? AND fmt!='wanted' AND source!='家庭藏书'""",(requested['kind'],)).fetchall()
     matches=[dict(x) for x in rows if catalogue.normalized(x['title'])==title and same_author(dict(x),requested)]
-    local=[x for x in matches if x['fmt']!='listing']
+    local=[x for x in matches if x['fmt']!='listing'
+           and (x['source']!='维基文库' or x['id']==requested.get('work'))]
     if len(local)==1:
         with store.db() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -167,8 +182,12 @@ def resolve(job,requested):
     versions=catalogue.find(requested['title'],requested['kind'],exact=True,limit=24)
     eligible=[x for x in versions if same_author(x,requested)]
     if len(eligible)==1:
+        if eligible[0]['origin']=='wiki' and requested.get('work')!=eligible[0]['id']:
+            update(job,'choose','只找到同名单篇，请确认是否要读这一篇')
+            return
         return eligible[0]
-    wiki=[x for x in matches if x['source']=='维基文库' and x['fmt']=='listing']
+    wiki=[x for x in matches if x['source']=='维基文库' and x['fmt']=='listing'
+          and x['id']==requested.get('work')]
     if not eligible and len(wiki)==1:
         return wiki[0]
     if len(eligible)>1 or versions or len(local)>1:
@@ -206,15 +225,30 @@ def process(job,stop):
     row=resolve(job,requested)
     if not row:
         return
-    if row.get('source')=='维基文库':
+    if row.get('source')=='维基文库' or row.get('origin')=='wiki':
+        with store.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            check_job(c,job)
+            if c.execute("""SELECT 1 FROM works WHERE id=? AND source='维基文库'
+                        AND active=1 AND fmt='text' AND length(body)>0""",(row['id'],)).fetchone():
+                finish(c,job,row['id'])
+                return
         update(job,'working','正在获取正文')
-        known=store.one(row['id'])
+        if row.get('origin')=='wiki':
+            known=sources.wiki_item(row['title'],row['ref'])
+            if known['id']!=row['id']:
+                raise ValueError('Mismatched text')
+            known['author']=row['author']
+        else:
+            known=store.one(row['id'])
         text=sources.extract(sources.fetch(known['url'],{sources.WIKI}),sources.WIKI)
         if not text:
             raise download.Unavailable('暂时没有可读正文')
         with store.db() as c:
             c.execute('BEGIN IMMEDIATE')
             check_job(c,job)
+            if not c.execute("SELECT 1 FROM works WHERE id=?",(row['id'],)).fetchone():
+                store.upsert(c,known)
             c.execute("""UPDATE works SET fmt='text',body=?,excerpt=?,day=?
                          WHERE id=? AND fmt='listing'""",(text,text[:1500],store.today(),row['id']))
             finish(c,job,row['id'])
@@ -241,7 +275,7 @@ def process(job,stop):
             raise ValueError('No readable preview')
         dest=store.imports()/(key+ext)
         item.update(location=dest.name,source='自动获取',url=info['url'],kind=row['kind'],
-                    title=row['title'],author=row['author'] or item['author'],day=store.today())
+                    title=row['title'],author=info['author'] or item['author'],day=store.today())
         if ext=='.cbz':
             item['excerpt']=caption or info['source']+' · '+str(item['units'])+' 页'
         with store.db() as c:

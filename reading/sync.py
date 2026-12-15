@@ -6,8 +6,16 @@ from . import store, sources, catalogue
 
 def run():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--index-only',action='store_true')
+    scope=parser.add_mutually_exclusive_group()
+    scope.add_argument('--index-only',action='store_true')
+    scope.add_argument('--catalogue-only',action='store_true',
+                       help='refresh public metadata without touching household books or reading state')
     args=parser.parse_args()
+    if args.catalogue_only:
+        from . import market
+        catalogue.refresh()
+        print(json.dumps({'catalogue':catalogue.overview(),'market':market.overview()},ensure_ascii=False))
+        return
     counts=store.index()
     sources.seed()
     if not args.index_only:

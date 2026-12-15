@@ -2,12 +2,15 @@
 import hashlib
 import json
 import os
+from datetime import date as calendar_date
+from math import log2
 from functools import lru_cache
 from pathlib import Path
 import re
 from collections import Counter
 
 from . import guide
+from .catalogue import normalized
 from .store import today
 from .library import HAN, norm
 
@@ -98,6 +101,82 @@ def local_history():
         return ()
 
 
+def _daily_author(eligible,relevance,date):
+    # A prolific author otherwise wins the first slot almost every day.
+    # Rotate equally relevant authors, with at most two per topic. The
+    # choice needs no impression log and is stable across devices.
+    best=max(relevance.values(),default=0)
+    leads={}
+    for x in sorted(eligible,key=lambda d:(-relevance[d['id']],d['id'])):
+        if relevance[x['id']]<best-2.5 or len(leads)>=10:
+            break
+        if x.get('author') and list(leads.values()).count(x['topic'])<2:
+            leads.setdefault(x['author'],x['topic'])
+    ordinal=calendar_date.fromisoformat(date).toordinal()
+    # Offset each lap to avoid the same first author every weekend.
+    cursor=ordinal+(ordinal//len(leads) if len(leads)>2 else 0)
+    return (list(leads)[cursor%len(leads)] if leads else ''),best-2.5
+
+
+def _rank_offers(offers,date,rejected,pref,credit,rank,jitter):
+    # Book suggestions can include downloads, independently from the ready-only feed.
+    eligible=[]
+    for d in offers:
+        features(d)
+        same_title=any((d['kind'],normalized(t)) in rejected
+                       for t in (d['title'],d.get('shortTitle','')) if t)
+        d['dismissed']=d.get('feedback') in NEGATIVE or same_title
+        d['suggestible']=False
+        if not d['dismissed'] and not d['filtered'] and not d.get('archive'):
+            eligible.append(d)
+    # Daily variation is deterministic across devices. A short, readable
+    # sample matters more than whether someone added an editorial blurb.
+    def book_score(x):
+        score=rank(x,vary=False)+1.5*(x.get('language')=='中文')+1.5*bool(x.get('approachable'))
+        if x.get('earlyAuthor') and not (x.get('favorite') or x.get('want') or x.get('feedback')):
+            score-=3
+        elif x.get('short'):
+            score+=.5
+        if x.get('intro') and not x.get('unlisted'):
+            score+=1
+        return score
+    relevance={x['id']:book_score(x) for x in eligible}
+    counts=Counter(x['author'] for x in eligible if x.get('author'))
+    def adjusted(x):
+        author=x.get('author')
+        # One author with 30 short pieces shouldn't get 30 independent
+        # chances to beat one equally suitable book by another writer.
+        if counts[author]>2 and credit[x['kind'],author]<=0:
+            bonus=1.6*jitter({'id':author})+1.55*jitter(x)-min(1,log2(counts[author])*.2)
+        else:
+            bonus=3.15*jitter(x)
+        return relevance[x['id']]+bonus
+    weights={x['id']:adjusted(x) for x in eligible}
+    lead,threshold=_daily_author(eligible,relevance,date)
+    offers.clear()
+    topics,authors=Counter(),Counter()
+    seen=set()
+    # Bound response size independently of the catalogue's size. Include
+    # at least one less familiar title in the first turn of the shelf.
+    while eligible and len(offers)<36:
+        pool=eligible
+        if not offers and lead:
+            pool=[x for x in eligible if x['author']==lead and relevance[x['id']]>=threshold]
+        elif len(offers)==3 and not any(x.get('unlisted') for x in offers):
+            pool=[x for x in eligible if x.get('unlisted') and not x.get('earlyAuthor') and x['topic']!='其他'
+                  and pref[x['kind'],x['topic']]>=0] or eligible
+        pick=max(pool,key=lambda x:weights[x['id']]-3.5*topics[x['topic']]-3*authors[x['author']])
+        eligible.remove(pick)
+        key=normalized(pick.get('shortTitle') or pick['title'])
+        if key in seen:
+            continue
+        seen.add(key)
+        offers.append(pick)
+        topics[pick['topic']]+=1
+        if pick.get('author'):
+            authors[pick['author']]+=1
+
+
 def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
     date=date or today()
     pref,styles,credit=Counter(),Counter(),Counter()
@@ -112,7 +191,9 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
         kind=d['kind']
         v=d.get('feedback')
         if v in NEGATIVE:
-            rejected.add((kind,norm(d['title'])))
+            rejected.add((kind,normalized(d['title'])))
+            if d.get('shortTitle'):
+                rejected.add((kind,normalized(d['shortTitle'])))
         if v=='没兴趣':
             strength=-4
         elif v in ('喜欢','收获'):
@@ -120,7 +201,7 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
         elif v in NEGATIVE:
             strength=0
         else:
-            strength=2 if d.get('favorite') else 1 if d.get('want') else 0
+            strength=2 if d.get('favorite') else 1 if d.get('want') or d.get('finished') else 0
         if strength:
             if d['topic']!='其他':
                 pref[kind,d['topic']]+=strength
@@ -132,7 +213,7 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
             styles[kind,d['style']]+=1 if v=='喜欢' else -3
     def jitter(d):
         return int(hashlib.sha256((date+d['id']).encode()).hexdigest()[:6],16)/16777216
-    def rank(d):
+    def rank(d,*,vary=True):
         kind=d['kind']
         base={'群像人生':6,'反转推理':5,'人物纪实':5,'商业兴衰':3,'历史社会':4,
               '行业现场':5,'科学与社会实验':4,'文学故事':4,'心理关系':3,
@@ -155,34 +236,19 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
             base-=1
         if d.get('feedback') in ('收获','喜欢') or d.get('favorite'):
             base+=2
-        return base+jitter(d)*.65
+        return base+(jitter(d)*.65 if vary else 0)
     old_dislikes={url for url,_,v in history if v<0}
     for d in items:
         if d.get('archive'):
             continue
         restore=d.get('feedback') in ('喜欢','收获') or d.get('favorite')
         d['dismissed']=d.get('feedback') in NEGATIVE or (not restore and (
-            (d['kind'],norm(d['title'])) in rejected or
+            (d['kind'],normalized(d['title'])) in rejected or
             (d['kind']=='article' and d.get('url') in old_dislikes)))
         d['suggestible']=bool(d['ready'] and not (d.get('position') or d.get('finished'))
                               and not d['dismissed'] and not d['filtered'])
     if offers is not None:
-        # Book suggestions can include downloads, independently from the ready-only feed.
-        for d in offers:
-            features(d)
-            d['dismissed']=d.get('feedback') in NEGATIVE or (d['kind'],norm(d['title'])) in rejected
-            d['suggestible']=False
-        eligible=[x for x in offers if not x['dismissed'] and not x['filtered']]
-        weights={x['id']:rank(x)+int(x.get('language')=='中文')+2*bool(x.get('approachable'))
-                 for x in eligible}
-        offers.clear()
-        topics,authors=Counter(),Counter()
-        while eligible:
-            pick=max(eligible,key=lambda x:weights[x['id']]-3*topics[x['topic']]-2*authors[x['author']])
-            eligible.remove(pick)
-            offers.append(pick)
-            topics[pick['topic']]+=1
-            authors[pick['author']]+=1
+        _rank_offers(offers,date,rejected,pref,credit,rank,jitter)
     pool=[d for d in items if d['suggestible']]
     scores={d['id']:rank(d) for d in pool}
     pool.sort(key=lambda d:scores[d['id']],reverse=True)

@@ -54,11 +54,22 @@ def run(readonly=True):
         view=a.get(base+page)
         assert view.status_code==200 and assets+'/home.js' in view.text and 'href="/weekly"' in view.text
     print('protected library, article, search, request and supplement routes verified')
-    for f in ['site.css','home.js','routes.js','reader.js','passage.js','parallel.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
+    for f in ['site.css','home.js','routes.js','market.js','reader.js','passage.js','parallel.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
         r=a.get(base+assets+'/'+f)
         assert r.status_code==200 and len(r.content)>500,(f,r.status_code)
     data=a.get(base+'/api/v1/library').json()
     assert set(data['readingOrder'])=={i['id'] for i in data['items'] if i['suggestible']}
+    assert {'writer','scnu','fudan','zsit','fjnu','isbn','hk','novels','nonfiction'}<=data['market'].keys()
+    for name in ('mainland','isbn','hk','novels','nonfiction','recent'):
+        page=a.post(base+'/api/v1/catalogue',json={'view':name},timeout=12)
+        assert page.status_code==200,(name,page.status_code)
+        rows=page.json()['results']
+        assert isinstance(rows,list) and len(rows)<=18
+        if name=='recent':
+            assert all(x['origin']=='pg' and not x.get('notice') for x in rows)
+        else:
+            assert all(x['notice'] and x['fmt']=='wanted' and 'origin' not in x for x in rows)
+    print('verified local discovery views without requesting a download')
     weekly=data['weekly']
     assert len(weekly['films'])==5 and weekly['lab'] in ('time','life','vote','road')
     assert all(row['choices'] for row in weekly['films'])

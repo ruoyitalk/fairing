@@ -1,7 +1,8 @@
 import {openReader} from './reader.js';
 import {weeklyPage,mountWeek} from './week.js';
 import {pages,readerPath,restorePath,frontPage,slicePage,displayTitle,shelfRows} from './routes.js';
-let weekly, offers=[], catalogue={};
+import {views as directories,origins,bookSource,isbnCategories,mainlandCategories,viewFor,viewStatus,noticeLine,noticeAction,arrivalList,catalogueArgs} from './market.js';
+let weekly, offers=[], catalogue={}, market={};
 const $=s=>document.querySelector(s), root=$('#app'), panel=$('#panel');
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
 let items=[], byId={}, picks=[], ranked=[], today='', sources=[], page, filter='全部', topic='全部', query='',  external=[], notice='', timer;
@@ -32,14 +33,15 @@ async function api(route,body,options={}){
 async function refresh(){
   const d=await api('/library');
   weekly=d.weekly;
-  items=d.items;offers=d.offers||[];catalogue=d.catalogue||{};
+  items=d.items;offers=d.offers||[];catalogue=d.catalogue||{};market=d.market||{};
   byId=Object.fromEntries([...offers,...items].map(x=>[x.id,x]));
   picks=d.picks.map(k=>byId[k]);
   ranked=d.readingOrder?d.readingOrder.map(k=>byId[k]):items;
   today=d.today;sources=d.sources;
 }
 const action=(op,text,id='',cls='secondary')=>`<button type="button" class="${cls}" data-do="${op}" data-id="${esc(id)}">${esc(text)}</button>`;
-const label=x=>x.fmt==='text'&&x.kind==='book'?'正文':x.image_pages?'图版 · '+x.units+' 页':x.fmt==='wanted'?'仅书目':x.edition?[lang(x.language),x.format,'待下载'].filter(Boolean).join(' · '):x.fmt==='listing'?'待获取正文':x.minutes?x.minutes+' 分钟':x.fmt.toUpperCase();
+const label=x=>x.fmt==='text'&&x.kind==='book'?(x.source==='维基文库'?'单篇':'正文'):x.image_pages?'图版 · '+x.units+' 页':x.notice?(x.readable?'已到书架':x.options?'待核对版本':x.available?'可获取':x.want?'已设到书提醒':'仅书目'):
+  x.fmt==='wanted'?'仅书目':x.edition?[lang(x.language),x.format,'可获取'].filter(Boolean).join(' · '):x.fmt==='listing'?'待获取正文':x.minutes?x.minutes+' 分钟':x.fmt.toUpperCase();
 const percent=x=>Math.max(0,Math.min(100,Math.round(x.position?.percent||0)))+'%';
 const title=x=>esc(displayTitle(x));
 const credit=x=>x.kind==='article'?x.source:x.author||x.source;
@@ -66,8 +68,8 @@ root.addEventListener('error',e=>{
 function book(x){
   const request=keyById(x.id);
   const note=x.ready?(x.archive==='验收样例'?x.archive:state(x)||'可读 · '+label(x)):
-    request?verbs[request.status]:x.edition?[lang(x.language),'待下载'].filter(Boolean).join(' · '):label(x);
-  const hook=!x.cover&&(x.intro||(!x.archive&&x.fmt==='text'&&x.excerpt?.trim()));
+    request?verbs[request.status]:x.edition?[lang(x.language),'可获取'].filter(Boolean).join(' · '):label(x);
+  const hook=!x.cover&&(x.intro||(x.notice&&noticeLine(x))||(!x.archive&&x.fmt==='text'&&x.excerpt?.trim()));
   return `<article class="book"><button class="book-open" data-do="detail" data-id="${x.id}" title="${esc(x.title)}" aria-label="${title(x)} · ${esc(note)}">
     ${cover(x)}${hook?`<strong class="hook">${esc(hook)}</strong>`:`<strong>${title(x)}</strong>`}
     ${x.cover?`<small>${esc(credit(x))}</small>`:''}
@@ -100,11 +102,14 @@ const stories=data=>`<div class="stories">${data.map(article).join('')}</div>`;
 const narrow=matchMedia('(max-width: 600px)');
 narrow.addEventListener('change',()=>{if(page==='home')draw()});
 function daily(){
-  const front=frontPage(picks,ranked,round,narrow.matches?3:4,offers.filter(x=>!keyById(x.id)));
+  const front=frontPage(picks,ranked,round,narrow.matches?3:4,offers.filter(x=>!keyById(x.id)),today);
   const current=sorted().find(a=>!a.dismissed&&!a.filtered&&a.position.percent<100);
+  const arrivals=arrivalList(items,requests);
+  const arrivalText=arrivals.some(x=>x.options)?' 本想读的书有同名版本，去核对':' 本想读的书有了可读版本';
   const swap=front.canRotate?action('rotate','换一组','','quiet swap'):'';
   return `<h1 class="sr-only">首页</h1><div class="front">
     ${current?resume(current):''}
+    ${arrivals.length?`<div class="arrivals">${link('/shelf?filter=想读',arrivals.length+arrivalText)}</div>`:''}
     <section class="featured">${sub('推荐书目',swap)}
       ${front.books.length?covers(front.books):link('/search','找书和漫画')}</section>
     <section class="front-news">${sub('文章',link('/articles','更多'))}
@@ -162,6 +167,7 @@ function articles(){
   return heading('文章',choices(['推荐','全部文章',...topics],selected,'topic','文章分类'))+
     (data.length?paged(data,10):`<p class="empty">暂时没有新文章。${link('/articles?topic=全部文章','全部文章')}</p>`)
 }
+let marketView='',marketCategory='',notices=[],shownLocal=new Set();
 let requests=[], editions=[], moreEditions=false, lookupSeq=0, orderSeq=0;
 let catalogueKind='', catalogueOrigin='', catalogueLanguage='', resolving='', inputTimer, pollTimer;
 const waiting=()=>requests.filter(x=>x.status!=='ready').length;
@@ -183,50 +189,117 @@ function requestPage(){
   return heading('下载','<a class="order-link" href="/search">继续选书</a>')+
     '<p class="muted">关掉网页也能继续下载。缺书每天再查，校验通过才上书架。</p>'+
     (list.length?'<div class="order-list">'+list.map(o=>`<article class="order">
-      <div><span class="eyebrow">${verbs[o.status]} · ${kinds[o.kind]}</span><h3>${title(o)}</h3>
+      <div><span class="eyebrow">${verbs[o.status]} · ${o.source==='维基文库'?'单篇':kinds[o.kind]}</span><h3>${title(o)}</h3>
       <small>${esc(o.source)}${o.attempts>1?' · 第 '+o.attempts+' 次尝试':''}${o.note?' · '+esc(o.note):''}${['waiting','retry'].includes(o.status)?' · 下次查找 '+formatTime(o.due):''}</small>${downloadProgress(o)}</div>
       <div class="actions">${o.status==='ready'?action('read','打开阅读',o.work,''):
         (o.status==='choose'?action('choose','选择版本',o.id,''):['waiting','retry'].includes(o.status)?action('retry','现在查找',o.id):'')+action('cancel-request','取消请求',o.id,'quiet')}</div>
     </article>`).join('')+'</div>':'<p class="empty">还没有请求。<a href="/search">去找书</a></p>')
 }
-function offer(d){
+function offer(d,caption='下载'){
+  if(d.notice){
+    const button=noticeAction(d,byId[d.id],requests);
+    return button.op==='requests'?link('/requests',button.text):
+      action(button.op,button.text,button.id,button.op==='watch'?'secondary':'')
+  }
   if(resolving)return action('order','选这个版本',d.id,'');
   const req=keyById(d.id);
   const owned=items.find(i=>i.ready&&i.url===d.url);
   if(owned||req?.status==='ready')return action('read','打开阅读',owned?.id||req.work,'');
   if(req)return `<a class="order-link" href="/requests">${verbs[req.status]} →</a>`;
-  return action('order','请求获取',d.id,'')
+  return action('order',caption,d.id,'')
 }
-const origins={pg:'古腾堡计划',pepper:'小辣椒与萝卜头',xkcd:'xkcd',ia:'Internet Archive'};
 const count=n=>Number(n).toLocaleString('zh-CN');
 function sourceList(){
-  const rows=Object.entries(catalogue).map(([k,s])=>`<p>${esc(origins[k])}　<small>${count(s.total)} ${k==='pg'?'个图书版本':k==='pepper'?'集':'期'} · 中文 ${count(s.zh)}${s.updated?' · '+formatTime(s.updated)+' 更新':''}</small></p>`).join('');
-  return `<h3>书和漫画</h3>${rows}<p class="muted">选择后才下载到家里。维基文库可尝试获取单篇正文，Open Library 提供书目。旧资料来自 Book Fetcher。</p>
+  const stats=(s,unit)=>[count(s.total)+' '+unit,s.updated?formatTime(s.updated)+' 检查成功':'尚未同步',
+    s.failed?[(s.checked?formatTime(s.checked):''),s.updated?'更新未完成，保留原目录':'首次更新未完成'].filter(Boolean).join(' '):''].filter(Boolean).join(' · ');
+  const rows=Object.entries(catalogue).map(([k,s])=>`<p>${esc(origins[k])}<br><small>${stats(s,k==='pg'?'个图书版本':k==='wiki'?'篇':'期')} · 中文 ${count(s.zh)}${s.latest?' · 最新收录 '+esc(s.latest):''}</small></p>`).join('');
+  const lists=Object.values(market).map(s=>`<p><a target="_blank" rel="noreferrer" href="${esc(s.url)}">${esc(s.name)} ↗</a><br><small>${s.year?esc(s.year)+' 年 · ':''}${stats(s,'本')}</small></p>`).join('');
+  return `<h3>能获取的版本</h3>${rows}<p class="muted">点下载后才获取正文。旧资料来自以前的 Book Fetcher。</p>
+    <hr><h3>书目信息</h3>${lists}<p class="muted">新书预告可能包含再版，借阅榜按馆方统计。到书提醒只在家里匹配可读版本。</p>
     <hr><h3>文章</h3>${sources.map(s=>`<p>${esc(s.source)}　<small>${esc(s.last_run)} · ${esc(s.result)} · 新增 ${s.articles}</small></p>`).join('')}`
+}
+function editionRow(d){
+  const saved=items.find(x=>x.ready&&x.url&&x.url===d.url)||byId[d.id]||d;
+  const rank=d.place?`<span class="rank">${String(d.place).padStart(2,'0')}</span>`:'';
+  const desc=d.notice?noticeLine(d):[d.subject,d.format,d.issued&&marketView==='recent'?d.issued+' 收录':''].filter(Boolean).join(' · ');
+  const meta=[d.author,!d.notice?lang(d.language):'',desc].filter(Boolean).join(' · ');
+  const origin=['isbn','hk','novels','nonfiction'].includes(d.provider)?d.source:'';
+  const status=!marketView&&d.notice?[origin,label({...d,want:saved.want})].filter(Boolean).join(' · '):'';
+  return `<article class="edition book-result">
+    <div>${rank}<button type="button" class="quiet result-name" data-do="preview-book" data-id="${d.id}">${title(d)}</button>
+    ${d.shortTitle&&d.shortTitle!==d.title?`<small class="origin-title">${esc(d.title)}</small>`:''}
+    <small>${esc(meta)}</small>${status?`<small>${esc(status)}</small>`:''}
+    ${d.shorts?action('version','查看同名单篇',d.id,'quiet related-story'):''}</div>
+    <div class="offer">${offer(d)}${skipButton(saved)}</div></article>`
+}
+function keptEditions(){
+  if(query.trim()||resolving)return editions;
+  const hidden=new Set(items.filter(i=>i.ready&&i.dismissed&&i.url).map(i=>i.url));
+  return editions.filter(d=>!byId[d.id]?.dismissed&&!hidden.has(d.url))
 }
 function drawEditions(){
   const el=$('#editions');if(!el)return;
   const active=!resolving&&Boolean(query.trim());
-  const exact=active?`<div class="request-title"><small>没有这个版本？留下书名，每天再查。</small><div class="actions">
+  const directory=viewFor(marketView)==='available';
+  const rows=keptEditions().filter(d=>d.notice||!shownLocal.has(d.url)||resolving);
+  const exact=active&&directory&&!shownLocal.size&&!rows.length?`<div class="request-title"><small>想自动下载？按完整书名请求，每天重查，找到唯一匹配的版本会自动下载。</small><div class="actions">
     ${catalogueKind!=='comic'?action('title-book','按书名请求'):''}${catalogueKind!=='book'?action('title-comic','按漫画名请求'):''}</div></div>`:'';
-  el.innerHTML=(editions.length?'<div class="market">'+editions.map(d=>`<article class="edition">
-    <div><h3>${title(d)}</h3>${d.shortTitle&&d.shortTitle!==d.title?`<small class="origin-title">${esc(d.title)}</small>`:''}
-    <small>${esc([d.author,lang(d.language),d.format].filter(Boolean).join(' · '))}</small></div>
-    <a target="_blank" rel="noreferrer" class="muted" href="${esc(d.url)}">${esc(d.source)} ↗</a><div class="offer">${offer(d)}${skipButton(items.find(x=>x.ready&&x.url===d.url)||byId[d.id]||d)}</div>
-    </article>`).join('')+'</div>':'<p class="empty">当前目录里没有匹配的版本。</p>')+
-    (moreEditions?'<div class="actions">'+action('next-editions','更多版本')+'</div>':'')+exact;
+  const status=viewStatus(market,marketView);
+  const empty=!directory&&!status?.total?(status?.failed?'暂时连不上这个书源。下一次同步会重试。':'本地还没有这份书目。'):
+    resolving?'没有找到可选的版本，请返回下载页重新查找。':'没有符合条件的书。';
+  el.innerHTML=(rows.length?'<div class="market">'+rows.map(editionRow).join('')+'</div>':
+      notices.length||shownLocal.size||moreEditions?'':`<p class="empty">${esc(empty)}</p>`)+
+    (moreEditions?'<div class="actions">'+action('next-editions','显示更多')+'</div>':'')+
+    (notices.length?sub('相关书目')+notices.map(editionRow).join(''):'')+exact;
 }
 async function loadEditions(append=false){
   const tag=++lookupSeq;
-  const q=query.trim(),offset=append?editions.length:0;
+  const offset=append?keptEditions().length:0;
   try{
-    const data=await api('/catalogue',{q,kind:catalogueKind,origin:catalogueOrigin,language:catalogueLanguage,offset,exact:Boolean(resolving)});
+    const body=catalogueArgs({view:marketView,kind:catalogueKind,origin:catalogueOrigin,
+      language:catalogueLanguage,category:marketCategory,query,offset,resolving});
+    const data=await api('/catalogue',body);
     if(tag!==lookupSeq||page!=='search'||!$('#editions'))return;
-    editions=append?[...editions,...data.results]:data.results;moreEditions=data.more;
+    editions=append?[...new Map([...editions,...data.results].map(x=>[x.id,x])).values()]:data.results;
+    moreEditions=data.more;
+    if(!append)notices=data.notices||[];
     drawEditions()
   }catch(e){
     if(tag===lookupSeq&&$('#editions'))$('#editions').innerHTML='<p class="empty">书目暂时无法加载。'+action('catalogue-reload','重试')+'</p>'
   }
+}
+function browseControls(){
+  if(resolving)return `<div class="shelf-info"><small>请选择需要的版本</small>${link('/requests','返回下载')}</div>`;
+  const section=viewFor(marketView);
+  const s=viewStatus(market,marketView);
+  const tabs=Object.entries(directories).map(([key,name])=>{
+    const label=key==='available'&&query.trim()?'综合':name;
+    return `<button class="quiet" data-do="directory" data-id="${key}" aria-pressed="${section===key}">${label}</button>`
+  }).join('');
+  let filters='',note='';
+  if(section==='available'){
+    const names={'':'全部',book:'书籍',comic:'漫画'};
+    const entries=Object.entries(origins).filter(([id])=>!catalogueKind||bookSource(id)===(catalogueKind==='book'));
+    const recent=marketView==='recent';
+    const sort=choices(['默认排序','最近收录'],recent?'最近收录':'默认排序','edition-sort','排序');
+    filters=(recent?'':choices(Object.values(names),names[catalogueKind],'edition-type','类别'))+
+      choices(['全部语言','中文','英文'],catalogueLanguage||'全部语言','edition-language','书目语言')+
+      (recent?'':choices(['全部来源',...entries.map(([,v])=>v)],origins[catalogueOrigin]||'全部来源','edition-source','书目来源'))+
+      (catalogueKind==='comic'||catalogueOrigin&&catalogueOrigin!=='pg'||query.trim()?'':sort);
+    if(recent)note='古腾堡电子版收录日期'+(catalogue.pg?.latest?'，最新到 '+catalogue.pg.latest:'')+'。'
+  }else if(section==='news'){
+    filters=choices(['大陆书讯','台湾出版预告','香港新增馆藏'],{mainland:'大陆书讯',hk:'香港新增馆藏',isbn:'台湾出版预告'}[marketView],'news-type','书讯类型');
+    if(marketView==='isbn')filters+=choices(isbnCategories,marketCategory||'全部题材','category','题材');
+    if(marketView==='mainland')filters+=choices(mainlandCategories,marketCategory||'全部题材','category','题材');
+    note=marketView==='mainland'?'按书讯发布日期排列，含图书馆新入藏的旧作。':
+      marketView==='hk'?'香港公共图书馆近期新增的中文小说。':'台湾出版预告，含再版。预计出版时间可能有变。'
+  }else{
+    filters=choices(['小说','非小说'],marketView==='nonfiction'?'非小说':'小说','chart-type','榜单分类');
+    note='香港公共图书馆'+(s?.year?' '+s.year+' 年':'')+'中文借阅榜。'
+  }
+  if(s?.failed&&s.total)note+=marketView==='mainland'?' 部分来源未更新。':' 上次同步未成功，显示之前的书目。';
+  return `<div class="market-nav"><div role="group" aria-label="浏览书目">${tabs}</div>${action('sources','来源','','quiet')}</div>
+    <div class="filters">${filters}</div>${note?`<small class="market-info">${esc(note)}</small>`:''}`
 }
 function search(){
   return heading('找书和漫画',link('/requests','下载'))+`<form id="find"><input id="query" type="search" maxlength="60" aria-label="书名、作者、文章或关键词" placeholder="书名、作者或关键词" value="${esc(query)}"><button>搜索</button></form>
@@ -236,22 +309,17 @@ function results(){
   const el=$('#matches');if(!el)return;
   const clean=t=>String(t).normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
   const q=clean(query);
-  const data=q?items.filter(x=>!x.archive&&!x.edition&&(clean([x.title,x.shortTitle,x.author,x.topic,x.source,x.excerpt].join(' ')).includes(q)||external.includes(x.id))):[];
+  const data=q&&!resolving&&viewFor(marketView)==='available'?items.filter(x=>!x.archive&&!x.edition&&!x.notice&&
+    (!catalogueKind||x.kind===catalogueKind)&&(clean([x.title,x.shortTitle,x.author,x.topic,x.source,x.excerpt].join(' ')).includes(q)||external.includes(x.id))):[];
   const home=data.filter(x=>x.ready), extras=data.filter(x=>!x.ready);
-  const labels={'':'全部',book:'书籍',comic:'漫画'};
-  const labelsOrigin={'':'全部来源',...origins};
-  const summary=Object.entries(catalogue).filter(([id])=>(!catalogueKind||catalogueKind===(id==='pg'?'book':'comic'))&&(!catalogueOrigin||id===catalogueOrigin));
-  const sum=key=>count(summary.reduce((n,[,s])=>n+s[key],0));
-  const inventory=`<div class="shelf-info"><small>目录 ${sum('total')} 条 · 标注中文 ${sum('zh')} 条</small>${action('sources','来源','','quiet')}</div>`;
-  el.innerHTML=(home.length?sub('本地可读')+group(home):'')+
-    '<div class="filters">'+choices(Object.values(labels),labels[catalogueKind],'edition-type','类别')+
-    choices(['全部语言','中文','英文'],catalogueLanguage||'全部语言','edition-language','书目语言')+
-    (catalogueKind!=='book'?choices(Object.values(labelsOrigin).filter(x=>catalogueKind!=='comic'||x!=='古腾堡计划'),labelsOrigin[catalogueOrigin],'edition-source','书目来源'):'')+'</div>'+inventory+
+  shownLocal=new Set(home.map(x=>x.url).filter(Boolean));
+  el.innerHTML=(home.length?sub('本地可读')+group(home):'')+browseControls()+
     '<section id="editions"><p class="muted">正在查本地目录…</p></section>'+
-    (q?`<div class="actions">${action('lookup','查公开书目')}${action('wish','记为想读')}${action('import','导入文件')}</div>
+    (q&&!resolving&&viewFor(marketView)==='available'?`<div class="actions">${action('lookup','查公开书目')}${action('wish','记为想读')}${action('import','导入文件')}</div>
         <p class="muted">点「查公开书目」才会把搜索词发给维基文库和 Open Library。书目信息不代表有可下载的版本。${esc(notice)}</p>`:'')+
     (extras.length?sub('相关书目')+group(extras):'');
-  clearTimeout(inputTimer);lookupSeq++;inputTimer=setTimeout(loadEditions,140)
+  editions=[];notices=[];moreEditions=false;
+  clearTimeout(inputTimer);lookupSeq++;inputTimer=setTimeout(loadEditions,query?140:0)
 }
 async function updateOrders(){
   clearTimeout(pollTimer);
@@ -265,7 +333,7 @@ async function updateOrders(){
     if(JSON.stringify(requests)!==old){
       if(requests.some(r=>r.status==='ready'&&!byId[r.work]?.ready))await refresh();
       if(page==='requests')root.innerHTML=requestPage();
-      if(page==='search'&&editions.length&&$('#editions')?.querySelector('.market'))drawEditions();
+      if(page==='search'&&(editions.length||notices.length))drawEditions();
       if(['home','shelf'].includes(page)&&!document.body.classList.contains('reading'))draw()
     }
   }finally{
@@ -313,7 +381,33 @@ function modal(heading,content){
   panel.innerHTML=`<div class="head"><span class="eyebrow">${esc(heading)}</span>${action('close','关闭','','quiet')}</div>${content}<p role="status" class="muted"></p>`;
   if(!panel.open)panel.showModal();panel.scrollTop=0;
 }
+function previewBook(x){
+  const saved=byId[x.id]||x;
+  const meta=x.notice?noticeLine(x):[x.subject,lang(x.language),x.format].filter(Boolean).join(' · ');
+  const version=x.available||saved.available;
+  const choices=x.options||saved.options;
+  const shorts=x.shorts||saved.shorts||[];
+  const note=x.notice?(choices?'找到同名书，请核对作者和版本。':version?'找到了同名同作者的中文版本。请先核对版本。':
+      x.readable||saved.readable?'家里已有同名同作者的书。':shorts.length?
+      (saved.want?'已设整书提醒，读单篇不影响提醒。':'目前只有同名单篇，整本书可以设到书提醒。'):
+      saved.want?'已设到书提醒。找到版本时会在首页提示。':
+      '目前只有书目。设提醒后，找到匹配版本时会在首页提示。'):
+      x.intro||'下载并校验完成后，就能在书架打开。';
+  const choice=choices?'':version&&!x.readable&&!saved.readable?offer(version):offer(x);
+  const creditLink=x.url?`<hr><small><a target="_blank" rel="noreferrer" href="${esc(x.url)}">${esc(x.source)} ↗</a>${x.firstSeen?' · 本站首次收录 '+esc(x.firstSeen):''}</small>`:'';
+  modal(x.notice?'书目信息':'书籍版本',`<h2>${title(x)}</h2>
+    <small>${esc([x.author,meta].filter(Boolean).join(' · '))}</small>
+    ${x.isbn?`<p><small>ISBN　${esc(x.isbn)}</small></p>`:''}
+    <p class="summary">${esc(note)}</p>
+    ${shorts.map(v=>`<p>${esc([v.title,v.author,v.source,v.format].filter(Boolean).join(' · '))} ${v.readable?action('read','阅读单篇',v.id):offer(v,'下载单篇')}</p>`).join('')}
+    ${(choices||(version?[version]:[])).map(v=>`<p>${esc([v.title,v.author,v.source,v.format].filter(Boolean).join(' · '))} ${choices?(v.readable?action('read','打开阅读',v.id):offer(v)):''}</p>`).join('')}
+    <div class="actions">${choice}${skipButton(saved)}
+    ${x.notice&&saved.want&&(version||x.readable)?action('watch','取消提醒',x.id,'quiet'):''}
+    ${x.requestable&&!version&&!x.readable?action('order-work','请求自动下载',x.id,'secondary'):''}</div>
+    ${creditLink}`)
+}
 function detail(x){
+  if(x.notice)return previewBook(x);
   const feedback=['喜欢','有收获','不感兴趣','太啰嗦','不喜欢文风'];
   const source=x.url?`<a target="_blank" rel="noopener noreferrer" href="${esc(x.url)}">查看来源 ↗</a>`:'';
   const full=displayTitle(x)===x.title?'':`<details><summary>完整书名</summary><p class="original-title">${esc(x.title)}</p></details>`;
@@ -329,14 +423,17 @@ function detail(x){
 }
 const ratings=['喜欢','收获','没兴趣','太啰嗦','不喜欢文风'];
 function elInEditions(id){
-  return $('#editions')&&editions.some(d=>d.id===id||d.url===byId[id]?.url)
+  return $('#editions')&&[...editions,...notices].some(d=>d.id===id||d.url===byId[id]?.url)
 }
 async function rate(id,value,undo=false){
   const old=byId[id]?.feedback||'';
   await api('/works/'+id+'/state',{feedback:value});
   panel.close();round=0;
   await refresh();
-  if(page==='search'&&elInEditions(id))drawEditions();
+  if(page==='search'&&elInEditions(id)){
+    if(!keptEditions().length&&!query.trim()&&moreEditions)await loadEditions();
+    else drawEditions()
+  }
   else draw();
   const current=byId[id];
   if(!$('#reader').hidden){
@@ -350,6 +447,32 @@ async function rate(id,value,undo=false){
 async function handle(el){
   const {do:op,id}=el.dataset,x=byId[id];
   if(op==='rotate'){round++;draw();$('.swap')?.focus({preventScroll:true});return}
+  if(op==='preview-book'||op==='version'){
+    const book=[...editions,...notices].find(d=>d.id===id)||x;
+    if(book)previewBook(book);
+    return
+  }
+  if(op==='watch'){
+    const want=!x?.want;
+    await api('/works/'+id+'/state',{want,...(want&&x?.dismissed?{feedback:''}:{})});
+    panel.close();await refresh();
+    if(page==='search')drawEditions();else draw();
+    warn(want?'已加入想读。有书时在首页提醒。':'已取消到书提醒');
+    return
+  }
+  if(op==='requests')return visit('/requests');
+  if(op==='directory'||op==='news-type'||op==='chart-type'||op==='edition-sort'){
+    if(op==='directory')marketView={available:'',news:'mainland',popular:'novels'}[id];
+    if(op==='news-type')marketView={'大陆书讯':'mainland','香港新增馆藏':'hk','台湾出版预告':'isbn'}[id];
+    if(op==='chart-type')marketView=id==='非小说'?'nonfiction':'novels';
+    if(op==='edition-sort')marketView=id==='最近收录'?'recent':'';
+    catalogueOrigin=catalogueKind=marketCategory='';
+    if(op!=='edition-sort')catalogueLanguage='';
+    results();
+    if(op==='directory')document.querySelector('.market-nav [aria-pressed=true]')?.focus({preventScroll:true});
+    return
+  }
+  if(op==='category'){marketCategory=id==='全部题材'?'':id;return results()}
   if(op==='order')return requestEdition({edition:id,resolves:page==='search'?resolving:''});
   if(op==='order-work')return requestEdition(x.edition?{edition:id}:{work:id});
   if(op==='title-book'||op==='title-comic')return requestEdition({title:query.trim(),kind:op==='title-book'?'book':'comic'});
@@ -357,7 +480,7 @@ async function handle(el){
     await api('/requests/'+id+'/'+(op==='retry'?'retry':'cancel'),{});await updateOrders();return
   }
   if(op==='choose'){
-    const o=keyById(id);resolving=id;query=o.title;catalogueKind=o.kind;catalogueOrigin=catalogueLanguage='';external=[];notice='';visit('/search');return
+    const o=keyById(id);resolving=id;marketView='';query=o.title;catalogueKind=o.kind;catalogueOrigin=catalogueLanguage='';external=[];notice='';visit('/search');return
   }
   if(op==='edition-type'){resolving='';catalogueKind={'全部':'','书籍':'book','漫画':'comic'}[id];catalogueOrigin='';return results()}
   if(op==='edition-source'){catalogueOrigin=Object.keys(origins).find(k=>origins[k]===id)||'';return results()}
@@ -377,9 +500,10 @@ async function handle(el){
   }
   if(op==='lookup'||op==='wish'){
     const q=query.trim();if(!q)return;
-    const data=await api(op==='lookup'?'/lookup':'/want',{q});
+    const data=await api(op==='lookup'?'/lookup':'/want',op==='lookup'?{q}:{q,kind:catalogueKind||'book'});
     if(q!==query.trim())return;
-    external=data.ids||[data.id];notice=op==='wish'?'已加入想读':data.failed?'部分来源连接失败':'已查公开书目';
+    external=data.ids||[data.id];notice=op==='wish'?'已加入想读，找到版本时会在首页提醒。':data.failed?'部分来源连接失败':'已查公开书目';
+    if(op==='wish')warn(notice);
     await refresh();return results()
   }
   if(op.startsWith('rate')){
@@ -409,7 +533,12 @@ root.addEventListener('change',e=>{
   const op=e.target.dataset.filter;
   if(op)handle({dataset:{do:op,id:e.target.value}}).catch(err=>warn(err.message))
 });
-root.addEventListener('input',e=>{if(e.target.id==='query'){resolving='';query=e.target.value;notice='';external=[];results()}});
+root.addEventListener('input',e=>{
+  if(e.target.id!=='query')return;
+  if(resolving)catalogueKind='';
+  if(marketView==='recent'||(!query.trim()&&e.target.value.trim()))marketView='';
+  resolving='';query=e.target.value;notice='';external=[];results()
+});
 root.addEventListener('submit',e=>{e.preventDefault();$('#query')?.blur();results()});
 document.addEventListener('click',e=>{
   const a=e.target.closest('a[href]');

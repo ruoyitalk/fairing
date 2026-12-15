@@ -37,7 +37,7 @@ small,.eyebrow,.muted,.line,.more,.swap,.order-link{font-size:13px;color:var(--s
 .masthead nav{gap:26px}
 .masthead nav a,.sections a{min-width:36px;text-align:center;line-height:44px;color:var(--soft)}
 .masthead [aria-current],.sections [aria-current],.pages [aria-current],.filters [aria-pressed=true]{font-weight:650;color:var(--ink)}
-.tools{justify-self:end;margin-right:-10px}
+.tools{justify-self:end}
 .tools a,.tools button{position:relative;display:grid;place-items:center;width:42px;height:42px}
 .tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round}
 #waiting{position:absolute;right:0;top:1px;background:var(--ink);color:white;border-radius:10px;line-height:16px;min-width:16px;font:11px/16px system-ui}
@@ -77,7 +77,7 @@ small,.eyebrow,.muted,.line,.more,.swap,.order-link{font-size:13px;color:var(--s
 .headline small,.row-body small{display:block;margin-top:5px}
 .covers+.stories{margin-top:20px}
 .shelf-tools select{max-width:100%}
-.dots{flex:none;width:40px;margin-right:-10px;font-size:19px;letter-spacing:1px;color:var(--soft)}
+.dots{flex:none;width:40px;font-size:19px;letter-spacing:1px;color:var(--soft)}
 button.dots,button.swap,.filters button{color:var(--soft)}
 .filters,.pages,.actions{flex-wrap:wrap}
 .actions,.filters,.request-title{margin:18px 0 0}
@@ -160,6 +160,7 @@ dialog:has(.menu),#type-dialog{width:min(360px,calc(100% - 32px))}
 #scroll{overflow:auto;overscroll-behavior:contain;overflow-anchor:none;min-width:0}
 #prose{width:min(calc(100% - 52px),35em);margin:auto;padding:clamp(25px,4.5vw,56px) 0 18vh;font:var(--size,20px)/1.85 var(--serif);overflow-wrap:anywhere;line-break:strict}
 #prose h2{font:600 1.32em/1.46 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;text-wrap:pretty;margin-bottom:1.05em}
+#prose button.edition-text{display:block;margin:-1.5em 0 1.2em;color:var(--soft);font:14px/1.5 system-ui,sans-serif}
 #prose p{margin:0 0 .9em;text-wrap:pretty;white-space:pre-line}
 #scroll canvas,.comic{display:block;margin:auto}
 .comic{max-width:100%;height:auto}
@@ -240,12 +241,39 @@ dialog:has(.menu),#type-dialog{width:min(360px,calc(100% - 32px))}
 .shelf-info{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:12px 0 20px;color:var(--soft)}
 .shelf-info small{font-size:13px;line-height:1.65}
 .shelf-info a,.shelf-info button{flex:none;color:var(--ink);font-size:14px}
-.book{min-width:0}
+.book{min-width:0;display:flex;flex-direction:column;align-items:start}
+.book-open{flex:1;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
+.book-open strong{flex:none;max-height:2.9em}
+.book-open strong:not(.hook){min-height:1.45em}
+.book-open .note{margin-top:auto}
+.book-result .related-story{font-size:13px;min-height:34px;text-decoration:underline;text-underline-offset:3px}
 .book .skip,.offer .skip{font:12px/1.5 system-ui,sans-serif;min-height:34px;color:var(--soft)}
 .offer{display:grid;align-items:center;justify-items:center;max-width:120px}
 .order progress{display:block;accent-color:var(--ink);width:min(100%,320px);height:6px;margin:12px 0 5px}
 .edition small{overflow-wrap:anywhere}
 .edition .origin-title{display:block;margin-bottom:4px}
+.market-nav,.market-nav>div{display:flex;align-items:center;gap:24px}
+.market-nav{margin-top:18px;justify-content:space-between;border-bottom:1px solid var(--rule)}
+.market-nav button.quiet{min-height:44px;color:var(--soft)}
+.market-nav button[aria-pressed=true]{font-weight:600;color:var(--ink);box-shadow:inset 0 -2px currentColor}
+.market-nav>button.quiet{font-size:13px}
+#matches .market-nav+.filters{margin:7px 0 0;gap:0 18px}
+.market-info{display:block;line-height:1.6;margin:3px 0 10px}
+.book-result{grid-template-columns:minmax(0,1fr) auto;gap:16px;padding:14px 0}
+.book-result .offer{grid-row:auto;grid-column:2;min-width:82px}
+.book-result .offer button:not(.skip){font-size:14px;min-height:38px;white-space:nowrap}
+.book-result small{display:block;line-height:1.65}
+button.result-name{display:inline;text-align:left;min-height:32px;font-weight:600;font-size:16px;line-height:1.5;overflow-wrap:anywhere;margin-bottom:2px}
+.rank{display:inline-block;font:italic 16px var(--serif);color:var(--soft);margin-right:.6em}
+.arrivals{border-bottom:1px solid var(--rule);padding-bottom:12px}
+.arrivals a{color:var(--ink)}
+@media(max-width:480px){
+  .market-nav,.market-nav>div{gap:16px}
+  #matches .market-nav+.filters{gap:0 14px}
+  #matches .market-nav+.filters select{max-width:43%}
+  .book-result{gap:12px}
+  .book-result .offer button{padding-inline:10px}
+}
 @media(max-width:600px){
   #matches .filters{gap:10px;font-size:13px}
   #matches .filters select{max-width:36%;min-width:0}
@@ -270,7 +298,7 @@ dialog:has(.menu),#type-dialog{width:min(360px,calc(100% - 32px))}
 .imprint{display:none}
 .book .binding:has(.imprint){border-left:3px solid #00000018}
 .book .binding:has(.imprint) .type-cover{top:13%;-webkit-line-clamp:3}
-.book-open .hook{font-size:13px;font-weight:400;height:2.9em}
+.book-open .hook{font-size:13px;font-weight:400;min-height:2.9em}
 .next-books{margin-top:32px}
 .next-books .head{margin-bottom:0}
 .next-books .edition{grid-template-columns:minmax(0,1fr) auto;gap:18px}

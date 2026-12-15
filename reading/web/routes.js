@@ -75,15 +75,29 @@ export function shelfRows(items){
   ])
 }
 
-export function frontPage(picks,ranked,round=0,size=4,offers=[]){
+export function frontPage(picks,ranked,round=0,size=4,offers=[],day=''){
   const seen=new Set();
   const owned=[...picks,...ranked].filter(a=>a?.suggestible&&!a.archive);
   const shelf=[...new Set(owned.filter(a=>a.kind!=='article'&&!a.position&&!a.finished&&!a.dismissed))];
-  const available=offers.filter(a=>a.edition&&!a.ready);
+  const available=offers.filter(a=>a.edition&&!a.ready&&!a.dismissed&&!a.archive);
   const mix=[];
+  const serial=Math.floor(Date.parse(day)/86400000)||0;
+  const localFirst=serial%(shelf.length===1?7:3)===0||!available.length;
+  if(shelf.length)shelf.push(...shelf.splice(0,serial%shelf.length));
+  // When the only unread local book and the leading download share an
+  // author, the author spread would otherwise hide the readable copy.
+  if(!localFirst&&shelf[0]?.author&&available[0]?.author===shelf[0].author){
+    const other=shelf.findIndex(x=>x.author!==available[0].author);
+    if(other>0)shelf.unshift(...shelf.splice(other,1));
+    else{
+      const alternative=available.findIndex(x=>x.author!==shelf[0].author);
+      if(alternative>0)available.unshift(...available.splice(alternative,1))
+    }
+  }
   for(let i=0;i<shelf.length||i*2<available.length;i++){
-    if(shelf[i])mix.push(shelf[i]);
-    mix.push(...available.slice(2*i,2*i+2))
+    const pair=available.slice(2*i,2*i+2);
+    if(shelf[i])pair.splice(localFirst?0:1,0,shelf[i]);
+    mix.push(...pair)
   }
   const pool=[...mix,...owned.filter(a=>a.kind==='article')].filter(a=>{
     if(a.archive||a.dismissed||a.position||a.finished)return false;

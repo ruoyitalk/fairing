@@ -29,6 +29,25 @@ export function englishText(text){
   return words>=3&&words>(sample.match(/\p{Script=Han}/gu)?.length||0)
 }
 
+export function readingPercent(unit,offset,total,first=0){
+  const start=Number.isInteger(first)&&first>=0&&first<total?first:0;
+  const fraction=(unit-start+offset)/Math.max(1,total-start);
+  return Math.max(0,Math.min(1,fraction))*100
+}
+
+export function displayToc(toc,first,title){
+  // Some Gutenberg headings come from an arbitrary sentence in the middle
+  // of a section. Replace only unusable headings in the reading copy.
+  return toc.map((heading,i)=>{
+    if(i<first)return i===0?'封面':'书前页';
+    if(!heading||/^第 \d+ 节$|GUTENBERG.*LICENSE/i.test(heading)||
+       (heading.length>23&&/[，。！？、；]/.test(heading))){
+      return i===first?title:`第 ${i-first+1} 节`
+    }
+    return heading
+  })
+}
+
 export function titlePage(text,title,heading){
   const clean=s=>String(s||'').trim().replace(/\s+/g,' ');
   const body=clean(text);

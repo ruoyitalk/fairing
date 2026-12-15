@@ -5,6 +5,66 @@ import re
 
 from .library import HAN, norm
 
+
+def _without_credits(title,body):
+    from .catalogue import normalized
+    prefix='The Project Gutenberg eBook of '
+    if not body.startswith(prefix) or 'Language: Chinese' not in body[:900]:
+        return body
+    heading=body.split('\n',1)[0].removeprefix(prefix).strip()
+    if not heading or normalized(heading)!=normalized(title):
+        return body
+    # Gutenberg also has editions with a separate 《作者︰书名》 title page.
+    marker=re.compile(r'《(?:[^《》\n]{1,35}[:：︰])?'+re.escape(heading)+r'》')
+    for line in body[:1800].split('\n\n')[1:]:
+        if line!=heading and not marker.fullmatch(line):
+            continue
+        _,boundary,rest=body.partition('\n\n'+line+'\n\n')
+        if not boundary:
+            return body
+        if rest.startswith(line+'\n\n'):
+            rest=rest[len(line)+2:]
+        subtitle=rest.split('\n\n',1)[0]
+        if (len(subtitle)<45 and subtitle.startswith('《'+heading+'》') and
+                rest.startswith((subtitle+'\n\n')*2)):
+            rest=rest[len(subtitle)+2:]
+        return rest
+    return body
+
+
+def _unwrap_prose(body):
+    # A few old plain-text editions were broken at 36 Chinese characters.
+    # Do not join ordinary paragraphs, dialogue, short headings or verse.
+    lines=body.split('\n\n')
+    wraps=sum(34<=len(line)<=37 for line in lines)
+    if wraps<16 or wraps*3<len(lines) or body.count('。')<8:
+        return body
+    blocks=[lines[0]]
+    for previous,line in zip(lines,lines[1:]):
+        if (34<=len(previous)<=37 and re.search(r'[\u3400-\u9fff，、]$',previous)
+                and re.match(r'[\u3400-\u9fff，。！？、]',line)
+                and not re.fullmatch(r'第?[一二三四五六七八九十百零〇]+[章节回]?',line)):
+            blocks[-1]+=line
+        else:
+            blocks.append(line)
+    return '\n\n'.join(blocks)
+
+
+def simplified_edition(title,text):
+    """Optional display copy for a Chinese Gutenberg chapter. Never change the file,
+    the original response or the offsets used for on-demand translation.
+    """
+    if not HAN.search(title) or len(text)>250000 or len(HAN.findall(text))<60:
+        return ''
+    from .catalogue import simplified_text
+    body=_without_credits(title,text)
+    body=body.split('\n\nTHE FULL PROJECT GUTENBERG™ LICENSE\n\n',1)[0]
+    body=_unwrap_prose(body)
+    # Plain-text line wraps in old editions survive HTML conversion as spaces.
+    body=re.sub(r'(?<=[\u3400-\u9fff」』，。、！？]) +(?=[\u3400-\u9fff「『，。、！？])','',body)
+    body=simplified_text(body)
+    return body if body!=text and body.strip() else ''
+
 # A mention in a personal story is not a reason to hide it. Require an
 # unambiguous headline or multiple independent technical / promotional cues.
 _MED_TITLE = re.compile(

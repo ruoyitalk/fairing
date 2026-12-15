@@ -7,7 +7,7 @@ from email.utils import parsedate_to_datetime
 import json
 from pathlib import Path
 import re
-from urllib.parse import urlparse, urljoin, quote
+from urllib.parse import urlparse, urljoin, quote, unquote
 import unicodedata
 
 from bs4 import BeautifulSoup
@@ -15,7 +15,7 @@ import feedparser
 import requests
 
 from fairing.config import Config
-from . import store
+from . import store, catalogue
 from .library import norm, HAN
 from .ranking import BLOCK
 
@@ -96,7 +96,8 @@ def extract(raw, host):
     for node in soup.select('script,style,nav,form,aside,footer,iframe,button,noscript,.mw-editsection,.noprint,.references,.sidebar,.copyright,.licenseContainer'):
         node.decompose()
     if host==WIKI:
-        area=soup.select_one('.mw-parser-output')
+        # The first parser output may be a hidden sister-project link.
+        area=max(soup.select('.mw-parser-output'),key=lambda n:len(n.find_all('p')),default=None)
     elif host==PAPER:
         area=soup.select_one('[class*="cententWrap"],[class*="contentdetail"],[class*="newscontent"],[class*="index_centent"],[class*="news_content"]')
         if not area:
@@ -187,6 +188,73 @@ def wiki_item(title,slug):
     url='https://'+WIKI+'/zh-hans/'+quote(slug,safe='')
     return dict(id=store.uid('wikisource:'+norm(slug)),source='维基文库',kind='book',fmt='listing',
                 author='鲁迅' if slug in SHORTS.values() else '',title=title,url=url)
+
+
+COLLECTIONS={'吶喊':'鲁迅','彷徨':'鲁迅','朝花夕拾':'鲁迅','背影_(散文集)':'朱自清',
+             '商市街':'萧红','Author:郁達夫':'郁达夫','Author:夏丏尊':'夏丏尊'}
+SECTIONS={'Author:郁達夫':{'小说','散文'},'Author:夏丏尊':{'文'}}
+
+
+def short_entries(raw,volume):
+    author=COLLECTIONS[volume]
+    soup=BeautifulSoup(raw,'html.parser',from_encoding='utf8')
+    lists=soup.select('.mw-parser-output ul')
+    name=volume.split('_')[0].removeprefix('Author:')
+    if not lists or not soup.title or catalogue.normalized(name) not in catalogue.normalized(soup.title.get_text()):
+        raise ValueError('Missing contents')
+    selector='li > a[href^="/wiki/"]'
+    if volume in SECTIONS or volume=='商市街':
+        # The author pages also link to translations, verse and other writers.
+        contents=[]
+        for node in lists:
+            h=node.find_previous(['h2','h3'])
+            if not h or node.find_parent('ul'):
+                continue
+            heading=catalogue.simplify(h.get('id',''))
+            if (volume=='商市街' and re.fullmatch(r'第[一二三四五六七八九十至]+篇',heading)
+                    or heading in SECTIONS.get(volume,())):
+                contents.extend(node.select(selector))
+    else:
+        contents=max((n.select(selector) for n in lists),key=len)
+    result=[]
+    for link in contents:
+        slug=unquote(link['href'][6:]).replace('_',' ')
+        title=catalogue.simplify(link.get_text(strip=True))
+        if (len(slug)>80 or re.search(r'[/#?:\\\x00-\x1f]',slug)
+                or title in ('后记','小引','自序') or title.endswith(('》序','》后记'))
+                or not title or catalogue.normalized(slug.split(' (')[0])!=norm(title)):
+            continue
+        d=catalogue.item('wiki',slug,title,author,'中文',30+len(result),name+' 短篇')
+        d['id']=wiki_item(title,slug)['id']
+        result.append(d)
+    minimum={'商市街':35,'Author:郁達夫':12,'Author:夏丏尊':4}.get(volume,5)
+    if not minimum<=len(result)<=65:
+        raise ValueError('Invalid contents')
+    return result
+
+
+def refresh_shorts():
+    # Index tables of contents only. Fetch and verify text after a request.
+    import time
+    editions=[]
+    missed=[]
+    for volume in COLLECTIONS:
+        try:
+            raw=fetch('https://'+WIKI+'/wiki/'+quote(volume,safe=''),{WIKI})
+            editions.extend(short_entries(raw,volume))
+        except (requests.RequestException,ValueError):
+            missed.append(volume)
+    with catalogue.database() as c:
+        # Older reader versions only understand four edition origins.
+        # A failed contents page must not remove last week's entries.
+        if not missed:
+            c.execute("DELETE FROM short_editions")
+        c.executemany("""INSERT OR REPLACE INTO short_editions VALUES(
+            :id,:origin,:ref,:title,:author,:language,:kind,:rank,:exact,:alias,:keywords)""",editions)
+        if not missed:
+            c.execute("INSERT OR REPLACE INTO updated VALUES('wiki',?)",(int(time.time()),))
+    if missed:
+        raise ValueError('Incomplete short story catalogue')
 
 
 def seed():

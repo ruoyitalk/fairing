@@ -113,6 +113,20 @@ class Archive:
     def text(self, i):
         return plain(member(self.z,self.docs[i],8_000_000))
 
+    def first_text(self, preview):
+        """Only discount confirmed front matter. A short preface still counts."""
+        for i in range(min(preview, len(self.docs)-1, 8)):
+            doc = self.docs[i]
+            try:
+                if self.z.getinfo(doc).file_size > 32_768:
+                    return i
+                page = self.text(i)
+            except (KeyError, ValueError):
+                return i
+            if page and page not in (self.title, self.labels.get(doc)):
+                return i
+        return max(0, min(preview, len(self.docs)-1, 8))
+
     def picture_pages(self):
         """Follow the spine, not archive order. Keep only embedded page images."""
         pages=[]

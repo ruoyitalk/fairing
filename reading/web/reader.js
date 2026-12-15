@@ -1,5 +1,5 @@
 import {enableTranslation,articleGuide} from './passage.js';
-import {prose,titlePage} from './parallel.js';
+import {displayToc,prose,readingPercent,titlePage} from './parallel.js';
 const $=s=>document.querySelector(s);
 const clamp=n=>Math.min(1,Math.max(0,n));
 const vendor=file=>new URL('./vendor/'+file,import.meta.url).href;
@@ -14,9 +14,9 @@ async function dependency(src) {
 export async function openReader(x,preview,api,warn,after) {
   const host=$('#reader'), path='/works/'+x.id, prefix='/api/v1'+path;
   let mode=x.image_pages?'comic':preview?'text':x.position?.mode||({pdf:'pdf',cbz:'comic'}[x.fmt]||'text');
-  let unit=preview?x.preview:(x.position?.unit||0), total=x.units||1, rev=x.rev, toc=[];
+  let unit=preview?x.preview:(x.position?.unit||0), total=x.units||1, rev=x.rev, toc=[],original=false;
   let font=Number(localStorage.getItem('reading-size'))||20, blocked=false, active=true;
-  let chapter=new AbortController();
+  let chapter=new AbortController(),firstText=0;
   let pdf,book,rendition,pending,seq=0,loaded=false,timeout,saveChain=Promise.resolve();
   const events=new AbortController(), signal=events.signal;
   host.innerHTML=`<div class="bar"><button class="quiet" id="exit">‹ 返回</button><strong></strong>
@@ -47,7 +47,7 @@ export async function openReader(x,preview,api,warn,after) {
   }
   function update(offset,cfi=''){
     if(!active||!loaded||blocked)return;
-    const percent=clamp((unit+offset)/total)*100;
+    const percent=readingPercent(unit,offset,total,mode==='text'||mode==='epub'?firstText:0);
     showProgress(percent);
     if(preview)return;
     pending={mode,unit,offset,percent,cfi};clearTimeout(timeout);timeout=setTimeout(flush,650)
@@ -73,7 +73,8 @@ export async function openReader(x,preview,api,warn,after) {
     prev.disabled=mode!=='epub'&&unit===0;next.disabled=mode!=='epub'&&unit>=total-1;
     picker.hidden=total<=1;
     host.querySelector('.end').hidden=total<=1&&mode!=='epub';
-    if(!picker.hidden&&picker.length!==total) {
+    if(!picker.hidden&&(picker.length!==Math.min(12000,total)||
+        toc.some((name,i)=>i<12000&&name!==picker.options[i]?.text))) {
       picker.replaceChildren(...Array.from({length:Math.min(12000,total)},(_,i)=>new Option(toc[i]||('第 '+(i+1)+' 页'),String(i))))
     }
     picker.value=String(unit);
@@ -91,17 +92,27 @@ export async function openReader(x,preview,api,warn,after) {
       if(mode==='text'){
         const data=await api(path+'/read?unit='+unit);
         if(ticket!==seq||!active)return;
-        toc=data.toc;total=toc.length;
+        const simple=data.simplified&&!original;
+        firstText=data.firstText||0;
+        toc=simple?displayToc(data.toc,firstText,x.title):data.toc;total=toc.length;
         if(!x.position&&!preview&&ticket===1&&unit===0&&x.preview>0&&
-            titlePage(data.text,x.title,toc[unit]))return display(x.preview);
+            titlePage(data.text,x.title,toc[unit]))return display(firstText||x.preview);
         const content=document.createElement('article');content.id='prose';
         content.style.setProperty('--size',font+'px');
-        const h=document.createElement('h2');h.textContent=toc[unit];content.append(h);
+        const h=document.createElement('h2');h.textContent=toc[unit];
+        content.append(h);
+        if(data.simplified){
+          const change=document.createElement('button');
+          change.className='quiet edition-text';
+          change.textContent=simple?'简体阅读 · 查看原文与版本说明':'返回简体阅读';
+          change.onclick=()=>{original=!original;display(unit,fraction())};
+          content.append(change)
+        }
         if(x.kind==='article'){
           const summary=articleGuide(x,data,api,path,chapter.signal);
           if(summary)content.append(summary)
         }
-        prose(content,sc,data,unit,api,path,chapter.signal);
+        prose(content,sc,simple?{toc,text:data.simplified}:data,unit,api,path,chapter.signal);
         if(!content.querySelector('p[data-start]')){
           const empty=document.createElement('p');empty.textContent='本节没有文字，请翻到下一节或查看原版。';
           content.append(empty)
@@ -115,7 +126,7 @@ export async function openReader(x,preview,api,warn,after) {
           }
           content.append(votes)
         }
-        setPassage(data.text,unit,data.publicRevision);
+        if(!simple)setPassage(data.text,unit,data.publicRevision);
         sc.replaceChildren(content);
       }else if(mode==='pdf'){
         pdfjs??=await import(vendor('pdf.min.mjs'));
