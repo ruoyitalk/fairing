@@ -1,0 +1,36 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {shelfRows,frontPage,displayTitle} from '../reading/web/routes.js';
+import {titlePage,translationParts,englishText} from '../reading/web/parallel.js';
+
+test('default shelf and home distinguish a real copy from a listing and archive',()=>{
+  const ready={id:'a',title:'本地',ready:true,suggestible:true,kind:'book'};
+  const old={...ready,id:'b',title:'旧书',archive:'旧资料',position:{percent:14}};
+  const wanted={id:'c',title:'Little Women',shortTitle:'小妇人',ready:false,edition:true,kind:'book',want:true};
+  const hidden={...ready,title:'不会出现',id:'d',dismissed:true};
+  const tabs=shelfRows([old,ready,wanted,hidden]);
+  assert.deepEqual(tabs.get('全部'),[ready]);
+  assert.deepEqual(tabs.get('想读'),[wanted]);
+  assert.deepEqual(tabs.get('旧资料'),[old]);
+  assert.deepEqual(tabs.get('不感兴趣'),[hidden]);
+  assert.deepEqual(tabs.get('在读'),[]);
+  assert.deepEqual(frontPage([old],[ready],0,4,[wanted,hidden]).books,[ready,wanted]);
+  assert.equal(displayTitle(wanted),'小妇人')
+});
+
+test('full translation retains Unicode text, including whitespace and paragraph breaks',()=>{
+  const text='“Although it was 🌧️ raining, the library was full.”\n\n'.repeat(89)+'🙂'+'a'.repeat(3600);
+  const parts=translationParts(text);
+  assert.ok(parts.length>=5);
+  assert.equal(parts.map(x=>x.source).join(''),text);
+  assert.equal(parts[0].start,0);
+  for(const x of parts){
+    assert.ok(x.end-x.start<=1600);
+    assert.equal(Array.from(text).slice(x.start,x.end).join(''),x.source);
+    assert.equal(text.slice(x.offset,x.offset+x.source.length),x.source)
+  }
+  assert.ok(englishText(text));
+  assert.ok(!englishText('这是一篇长长的中文文章，里面有个英文名字叫 Little Women。'));
+  assert.ok(titlePage('第一卷\n\n某某著','某某','封面'));
+  assert.ok(!titlePage('到家时，母亲正在厨房做饭。','家','第一章'))
+});

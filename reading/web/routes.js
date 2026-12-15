@@ -1,7 +1,7 @@
 // Only these local addresses may be restored after a sign-in.
 export const pages = {
   '/':'首页', '/shelf':'书架', '/articles':'文章', '/search':'找书',
-  '/requests':'我的请求', '/weekly':'小工具', '/weekly/films':'本周片单'
+  '/requests':'下载', '/weekly':'小工具', '/weekly/films':'本周片单'
 };
 const aliases = { '#home':'/', '#shelf':'/shelf', '#discover':'/articles',
   '#search':'/search', '#requests':'/requests', '#week':'/weekly' };
@@ -41,6 +41,7 @@ export function slicePage(data, number, size){
 // Keep full searchable titles in the catalogue and details.
 export function displayTitle(x){
   if(x.kind==='article')return x.title;
+  if(x.shortTitle)return x.shortTitle;
   const title=String(x.title).replace(/\s*[(（\[][^()（）\[\]]*?(?:z-library|z-lib\.org|libgen)[^()（）\[\]]*[)）\]]\s*$/i,'').trim();
   const suffix=title.match(/\s*[（(]([^（）()]{18,})[）)]$/u);
   if(suffix && suffix.index>0 && /\p{Script=Han}/u.test(title.slice(0,suffix.index)) &&
@@ -60,10 +61,32 @@ function spread(rows,credit){
   }
   return first.concat(others)
 }
-export function frontPage(picks,ranked,round=0,size=4){
+export function shelfRows(items){
+  const active=items.filter(x=>!x.archive&&!x.dismissed);
+  const owned=active.filter(x=>x.ready&&x.kind!=='article');
+  const saved=items.filter(x=>x.ready&&x.kind!=='article'&&!x.dismissed&&(!x.archive||x.favorite));
+  return new Map([
+    ['全部',saved],
+    ['在读',active.filter(x=>x.position&&!x.finished).sort((a,b)=>b.touched-a.touched)],
+    ['想读',active.filter(x=>x.want)],['收藏',items.filter(x=>x.favorite&&!x.dismissed)],
+    ['读完',active.filter(x=>x.finished)],['书籍',owned.filter(x=>x.kind==='book')],
+    ['漫画',owned.filter(x=>x.kind==='comic')],['不感兴趣',items.filter(x=>x.dismissed)],
+    ['旧资料',items.filter(x=>x.archive)]
+  ])
+}
+
+export function frontPage(picks,ranked,round=0,size=4,offers=[]){
   const seen=new Set();
-  const pool=[...picks,...ranked].filter(a=>{
-    if(!a?.suggestible||a.dismissed||a.position||a.finished)return false;
+  const owned=[...picks,...ranked].filter(a=>a?.suggestible&&!a.archive);
+  const shelf=[...new Set(owned.filter(a=>a.kind!=='article'&&!a.position&&!a.finished&&!a.dismissed))];
+  const available=offers.filter(a=>a.edition&&!a.ready);
+  const mix=[];
+  for(let i=0;i<shelf.length||i*2<available.length;i++){
+    if(shelf[i])mix.push(shelf[i]);
+    mix.push(...available.slice(2*i,2*i+2))
+  }
+  const pool=[...mix,...owned.filter(a=>a.kind==='article')].filter(a=>{
+    if(a.archive||a.dismissed||a.position||a.finished)return false;
     const key=a.kind+':'+displayTitle(a).normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
     if(seen.has(key))return false;
     seen.add(key);return true

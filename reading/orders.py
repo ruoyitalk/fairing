@@ -29,7 +29,11 @@ def setup():
 
 def as_client(row):
     selected=json.loads(row['selection'])
-    return {k:row[k] for k in ('id','status','attempts','due','updated','note','work')} | {
+    result={k:row[k] for k in ('id','status','attempts','due','updated','note','work')}
+    if result['status']=='working' and result['note'].startswith('{'):
+        result['progress']=json.loads(result['note'])
+        result['note']='正在下载'
+    return result | {
         'title':selected['title'],'kind':selected['kind'],'author':selected.get('author',''),
         'source':catalogue.public(selected)['source'] if selected.get('origin') else '按标题查找'}
 
@@ -125,8 +129,18 @@ def finish(c,job,key):
     c.execute("""UPDATE reading_requests SET status='ready',work=?,note='已入库',updated=?,due=0,
         token='' WHERE id=?""",(key,int(time.time()),job['id']))
     requested=json.loads(job['selection'])
-    if requested.get('work'):
-        c.execute('UPDATE state SET want=0 WHERE work=?',(requested['work'],))
+    # A saved catalogue listing and the actual file have different identities.
+    # Carry explicit intent forward only when it refers to this exact choice.
+    for ref in {requested.get('work'),requested.get('id')} - {key,None,''}:
+        saved=c.execute("""SELECT s.favorite,s.want,s.feedback FROM state s JOIN works w ON w.id=s.work
+            WHERE w.id=? AND w.fmt IN ('listing','wanted')""",(ref,)).fetchone()
+        if saved and (saved['favorite'] or saved['feedback'] in ('收获','喜欢')):
+            c.execute("INSERT OR IGNORE INTO state(work) VALUES(?)",(key,))
+            c.execute("""UPDATE state SET favorite=max(favorite,?),feedback=CASE
+                WHEN feedback='' THEN ? ELSE feedback END WHERE work=?""",
+                (saved['favorite'],saved['feedback'] if saved['feedback'] in ('喜欢','收获') else '',key))
+        if saved:
+            c.execute("UPDATE state SET want=0,favorite=0,feedback=CASE WHEN feedback IN ('喜欢','收获') THEN '' ELSE feedback END WHERE work=?",(ref,))
 
 
 def same_author(row,wanted):
@@ -161,6 +175,20 @@ def resolve(job,requested):
         update(job,'choose','发现同名或不同作者的版本，请选定具体版本')
     else:
         update(job,'waiting','当前来源还没有匹配的版本，每天自动再查',86400)
+
+
+def progress_writer(job):
+    # Write only while the same worker still owns the job. The normal status
+    # transition clears byte counters on cancellation, retry or verification.
+    previous=None
+    def report(current,total,unit):
+        nonlocal previous
+        now=time.monotonic()
+        if previous is not None and now-previous<.6 and current!=total:
+            return
+        previous=now
+        update(job,'working',json.dumps(dict(current=current,total=total,unit=unit)))
+    return report
 
 
 def process(job,stop):
@@ -204,7 +232,7 @@ def process(job,stop):
     ext='.'+info['format'].lower()
     with tempfile.TemporaryDirectory(dir=store.root(),prefix='incoming-') as tmp:
         path=Path(tmp)/('edition'+ext)
-        caption=download.fetch(row,path,check)
+        caption=download.fetch(row,path,check,report=progress_writer(job))
         check()
         update(job,'working','正在校验和入库')
         key=file_id(path)

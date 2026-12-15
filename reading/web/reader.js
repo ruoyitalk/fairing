@@ -1,4 +1,5 @@
-import {enableTranslation,textParts,articleGuide} from './passage.js';
+import {enableTranslation,articleGuide} from './passage.js';
+import {prose,titlePage} from './parallel.js';
 const $=s=>document.querySelector(s);
 const clamp=n=>Math.min(1,Math.max(0,n));
 const vendor=file=>new URL('./vendor/'+file,import.meta.url).href;
@@ -15,6 +16,7 @@ export async function openReader(x,preview,api,warn,after) {
   let mode=x.image_pages?'comic':preview?'text':x.position?.mode||({pdf:'pdf',cbz:'comic'}[x.fmt]||'text');
   let unit=preview?x.preview:(x.position?.unit||0), total=x.units||1, rev=x.rev, toc=[];
   let font=Number(localStorage.getItem('reading-size'))||20, blocked=false, active=true;
+  let chapter=new AbortController();
   let pdf,book,rendition,pending,seq=0,loaded=false,timeout,saveChain=Promise.resolve();
   const events=new AbortController(), signal=events.signal;
   host.innerHTML=`<div class="bar"><button class="quiet" id="exit">‹ 返回</button><strong></strong>
@@ -82,6 +84,7 @@ export async function openReader(x,preview,api,warn,after) {
   async function display(i,offset=0){
     if(i<0||i>=total&&mode!=='pdf')return;
     const ticket=++seq;loaded=false;
+    chapter.abort();chapter=new AbortController();
     unit=i;setPassage();
     sc.replaceChildren();sc.textContent='正在打开…';
     try {
@@ -89,26 +92,21 @@ export async function openReader(x,preview,api,warn,after) {
         const data=await api(path+'/read?unit='+unit);
         if(ticket!==seq||!active)return;
         toc=data.toc;total=toc.length;
-        if(!data.text&&!x.position&&!preview&&unit===0&&x.preview>0)return display(x.preview);
+        if(!x.position&&!preview&&ticket===1&&unit===0&&x.preview>0&&
+            titlePage(data.text,x.title,toc[unit]))return display(x.preview);
         const content=document.createElement('article');content.id='prose';
         content.style.setProperty('--size',font+'px');
         const h=document.createElement('h2');h.textContent=toc[unit];content.append(h);
         if(x.kind==='article'){
-          const summary=articleGuide(x,data,api,path,signal);
+          const summary=articleGuide(x,data,api,path,chapter.signal);
           if(summary)content.append(summary)
         }
-        for(const {text,offset} of textParts(data.text)){
-          if(text.trim()===h.textContent.trim()||!text.trim())continue;
-          const p=document.createElement('p');
-          p.dataset.start=String(offset);
-          p.dir='auto';
-          p.textContent=text;content.append(p)
-        }
+        prose(content,sc,data,unit,api,path,chapter.signal);
         if(!content.querySelector('p[data-start]')){
           const empty=document.createElement('p');empty.textContent='本节没有文字，请翻到下一节或查看原版。';
           content.append(empty)
         }
-        if(!preview&&x.kind==='article'){
+        if(!preview&&(x.kind==='article'||unit===total-1)){
           const votes=document.createElement('div');votes.className='reader-votes';
           for(const [doName,text,feedback] of [['rate0','喜欢','喜欢'],['rate2','不感兴趣','没兴趣']]){
             const b=document.createElement('button');b.type='button';b.className='quiet';
@@ -146,7 +144,7 @@ export async function openReader(x,preview,api,warn,after) {
     }catch(e){if(active&&ticket===seq){sc.textContent='这一页未能打开，请重试或切换阅读模式。';nav();warn(e.message)}}
   }
   async function spread(cfi=''){
-    loaded=false;mode='epub';setPassage();nav();
+    loaded=false;mode='epub';chapter.abort();setPassage();nav();
     try{
       if(!window.JSZip)await dependency(vendor('jszip.min.js'));
       if(!window.ePub)await dependency(vendor('epub.min.js'));
@@ -198,6 +196,7 @@ export async function openReader(x,preview,api,warn,after) {
   window.addEventListener('pagehide',flush,{signal});
   async function leave(){
     if(!active)return;
+    chapter.abort();
     await flush();
     if(pending&&!window.confirm('当前位置未同步，仍然退出吗？'))return;
     active=false;setPassage();events.abort();book?.destroy();pdf?.destroy();host.hidden=true;host.replaceChildren();

@@ -42,7 +42,7 @@ def test_queue_e2e_matching_dedup_and_cancel(queue,monkeypatch):
     assert len(lookup)==1 and lookup[0]['author']=='罗贯中'
     assert a.post('/api/v1/requests',json={'edition':'0'*32}).status_code==404
     assert a.post('/api/v1/requests',json={'title':'其他','edition':rows[0]['id']}).status_code==400
-    def send(url,hosts,out,check):
+    def send(url,hosts,out,check,report=None):
         assert url.startswith('https://gutenberg.pglaf.org/')
         epub(out)
     monkeypatch.setattr(download,'transfer',send)
@@ -97,7 +97,7 @@ def test_interrupt_and_cancel_during_download(queue,monkeypatch):
     orders.submit(rows[0])
     orders.claim()
     assert orders.active()[0]['status']=='working'
-    def cancel(row,path,check):
+    def cancel(row,path,check,report=None):
         epub(path)
         orders.change(row['id'],'cancel')
         return ''
@@ -114,7 +114,7 @@ def test_interrupt_and_cancel_during_download(queue,monkeypatch):
 
 def test_wrong_version_and_unknown_url_are_not_imported(queue,monkeypatch):
     _,rows=queue
-    def wrong(url,hosts,out,check):
+    def wrong(url,hosts,out,check,report=None):
         epub(out,'1234')
     with pytest.raises(download.Unavailable):
         download.transfer('https://invalid.example/1',{'archive.org'},io.BytesIO(),lambda:None)

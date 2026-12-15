@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from fairing.web_auth import read_secret, parse_allowed_emails, homeserver_key_matches
-from . import store, sources, orders, catalogue, translation
+from . import store, sources, orders, catalogue, translation, shelf
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import recommend, local_history
@@ -208,14 +208,15 @@ def library():
     items=store.catalogue()
     day=store.today()
     order=[]
-    selected=recommend(items, day, reading_order=order, history=local_history())
+    offers=shelf.prepare(items)
+    selected=recommend(items, day, reading_order=order, history=local_history(),offers=offers)
     with store.db() as c:
         feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
     for item in items:
         item['excerpt']=item['excerpt'][:145]
     weekly=edition(day)
     weekly['seerr']='https://movie.'+urlsplit(ORIGIN).hostname
-    return {'items':items,'picks':selected,'readingOrder':order,'today':day,'sources':feeds,'weekly':weekly}
+    return {'items':items,'offers':offers,'catalogue':catalogue.overview(),'picks':selected,'readingOrder':order,'today':day,'sources':feeds,'weekly':weekly}
 
 
 @api.get('/labs/{key}/download')
@@ -235,12 +236,13 @@ class CatalogueQuery(BaseModel):
     q:str=Field(default='',max_length=160)
     kind:Literal['','book','comic']=''
     origin:Literal['','pg','pepper','xkcd','ia']=''
+    language:Literal['','中文','英文']=''
     offset:int=Field(default=0,ge=0,le=500000)
 
 
 @api.post('/catalogue')
 def catalogue_search(query:CatalogueQuery):
-    editions=catalogue.find(query.q,query.kind,query.origin,query.offset,limit=19,exact=query.exact)
+    editions=catalogue.find(query.q,query.kind,query.origin,query.offset,limit=19,exact=query.exact,language=query.language)
     return {'results':[catalogue.public(row) for row in editions[:18]],
             'more':len(editions)>18,'counts':catalogue.stats()}
 
@@ -310,7 +312,7 @@ class Mark(BaseModel):
 @api.post('/works/{key}/state')
 def state(key:str,mark:Mark):
     try:
-        rev=store.save(key,mark.model_dump(exclude_none=True))
+        rev=shelf.mark(key,mark.model_dump(exclude_none=True))
     except (KeyError,ValueError):
         raise HTTPException(400,'内容不存在或记录无效')
     if rev is None:

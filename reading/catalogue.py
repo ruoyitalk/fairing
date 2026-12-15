@@ -18,6 +18,8 @@ from opencc import OpenCC
 import requests
 
 from . import store
+from .selection import SELECTION
+from functools import lru_cache
 from .library import HAN, norm
 
 PG = 'gutenberg.pglaf.org'
@@ -72,7 +74,8 @@ def public(row):
            'pepper':('小辣椒与萝卜头 · CC BY 4.0','CBZ',f'https://{PC}/cn/webcomic/{ref}.html'),
            'xkcd':('xkcd · CC BY-NC 2.5','CBZ','https://xkcd.com/'+ref+'/')}
     source,fmt,url=names[origin]
-    return {k:row[k] for k in ('id','kind','title','author','language','origin')} | dict(source=source,format=fmt,url=url)
+    return {k:row[k] for k in ('id','kind','title','author','language','origin')} | dict(source=source,format=fmt,url=url,
+        shortTitle=SELECTION[ref][0] if origin=='pg' and ref in SELECTION else '')
 
 
 def parse(origin,raw):
@@ -201,7 +204,7 @@ def get(key):
     return dict(r) if r else None
 
 
-def find(query='',kind='',origin='',offset=0,limit=18,exact=False):
+def find(query='',kind='',origin='',offset=0,limit=18,exact=False,language=''):
     s=normalized(query)
     where=[]
     args=[]
@@ -209,13 +212,22 @@ def find(query='',kind='',origin='',offset=0,limit=18,exact=False):
         if arg:
             where.append(col+'=?')
             args.append(arg)
+    if language=='中文':
+        where.append("language='中文'")
+    elif language=='英文':
+        where.append("language IN ('en','eng','英文')")
     if s:
+        aliases=[store.uid('pg:'+key) for key,(name,_,_) in SELECTION.items()
+                 if (normalized(name)==s if exact else s in normalized(name))]
         if exact:
             where.append('(exact=? OR alias=?)')
             args.extend([s,s])
         else:
             where.append('instr(keywords,?)>0')
             args.append(s)
+        if aliases:
+            where[-1]='('+where[-1]+' OR id IN ('+','.join('?' for _ in aliases)+'))'
+            args.extend(aliases)
     elif query or exact:
         return []
     sql='SELECT * FROM editions'+(' WHERE '+' AND '.join(where) if where else '')
@@ -231,6 +243,22 @@ def find(query='',kind='',origin='',offset=0,limit=18,exact=False):
 def stats():
     with database() as c:
         return dict(c.execute('SELECT origin,count(*) FROM editions GROUP BY origin'))
+
+
+def overview():
+    path=store.root()/'public-catalogue.sqlite'
+    if not path.exists():
+        return {}
+    return _overview(path,path.stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=4)
+def _overview(path,stamp):
+    with database(path) as c:
+        rows=c.execute("""SELECT e.origin,count(*) AS total,sum(e.language='中文') AS zh,
+                      u.stamp FROM editions e LEFT JOIN updated u ON u.origin=e.origin
+                      GROUP BY e.origin,u.stamp""")
+        return {r['origin']:dict(total=r['total'],zh=r['zh'],updated=r['stamp']) for r in rows}
 
 
 def build(inputs,output):

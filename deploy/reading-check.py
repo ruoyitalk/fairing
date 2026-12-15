@@ -54,7 +54,7 @@ def run(readonly=True):
         view=a.get(base+page)
         assert view.status_code==200 and assets+'/home.js' in view.text and 'href="/weekly"' in view.text
     print('protected library, article, search, request and supplement routes verified')
-    for f in ['site.css','home.js','routes.js','reader.js','passage.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
+    for f in ['site.css','home.js','routes.js','reader.js','passage.js','parallel.js','week.js','lab.js','lab.css','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','vendor/epub.min.js']:
         r=a.get(base+assets+'/'+f)
         assert r.status_code==200 and len(r.content)>500,(f,r.status_code)
     data=a.get(base+'/api/v1/library').json()
@@ -76,6 +76,13 @@ def run(readonly=True):
                   if p.is_file() and not p.is_symlink() and p.suffix.lower() in ('.epub','.pdf','.cbz')}
     assert a.get(base+'/books/file',params={'path':old_list[0]['path']},
                  headers={'Range':'bytes=0-3'}).status_code==206
+    assert books and all(x.get('archive')=='旧资料' and not x['suggestible'] for x in books)
+    assert not any(x.get('archive') and x['id'] in data['readingOrder'] for x in items)
+    assert all(not x['ready'] and x['edition'] and not x['dismissed'] for x in data['offers'])
+    assert data['catalogue']['pg']['zh']>0
+    if not readonly:
+        assert data['offers']
+    print('reference books excluded',len(books),'orderable picks',len(data['offers']))
     assert len(articles)>0 and len(data['picks'])>=3
     api=base+'/api/v1/works/'
     assert len(a.get(api+articles[0]['id']+'/read').json()['text'])>=800

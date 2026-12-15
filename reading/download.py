@@ -26,7 +26,7 @@ class Cancelled(Exception):
     pass
 
 
-def transfer(url,hosts,target,check,limit=LIMIT,archive=False):
+def transfer(url,hosts,target,check,limit=LIMIT,archive=False,report=None):
     start=time.monotonic()
     size=0
     for _ in range(5):
@@ -55,6 +55,9 @@ def transfer(url,hosts,target,check,limit=LIMIT,archive=False):
                 if size>limit:
                     raise Unavailable('文件超过单次获取上限')
                 target.write(chunk)
+                if report:
+                    total=expected if not r.headers.get('Content-Encoding') else 0
+                    report(size,total,'bytes')
             if not size or (expected and not r.headers.get('Content-Encoding') and size!=expected):
                 raise ValueError('Incomplete transfer')
             return size
@@ -83,14 +86,14 @@ def validate_epub(path,ref):
             raise ValueError('Damaged EPUB')
 
 
-def book(row,path,check):
+def book(row,path,check,report=None):
     ref=row['ref']
     if not ref.isdecimal():
         raise ValueError('Invalid book ID')
     for i,base in enumerate(['https://'+PG+'/cache/epub/','https://mirror.cs.odu.edu/gutenberg-epub/']):
         try:
             with path.open('wb') as out:
-                transfer(f'{base}{ref}/pg{ref}-images.epub',{urlsplit(base).netloc},out,check)
+                transfer(f'{base}{ref}/pg{ref}-images.epub',{urlsplit(base).netloc},out,check,report=report)
             break
         except (requests.RequestException,Unavailable,TimeoutError):
             if i:
@@ -126,7 +129,7 @@ def comic_pages(row,check):
     return [pages[i] for i in sorted(pages)],''
 
 
-def comic(row,path,check):
+def comic(row,path,check,report=None):
     urls,caption=comic_pages(row,check)
     remaining=LIMIT
     previous_width=None
@@ -146,11 +149,13 @@ def comic(row,path,check):
                 img.load()
                 previous_width=img.width
             z.writestr(f'{i:03}.{ext}',data)
+            if report:
+                report(i,len(urls),'pages')
         z.writestr('credits.txt','\n'.join((row['title'],row['author'],info['source'],info['url'],caption)))
     return caption
 
 
-def archive(row,path,check):
+def archive(row,path,check,report=None):
     ref=row['ref']
     if not re.fullmatch('[a-zA-Z0-9_-][a-zA-Z0-9_.-]{1,119}',ref):
         raise ValueError('Invalid identifier')
@@ -168,7 +173,7 @@ def archive(row,path,check):
     f=files[0]
     url=f'https://archive.org/download/{ref}/'+quote(f['name'],safe='')
     with path.open('wb') as out:
-        transfer(url,{IA},out,check,archive=True)
+        transfer(url,{IA},out,check,archive=True,report=report)
     with path.open('rb') as data:
         if data.read(5)!=b'%PDF-':
             raise ValueError('Invalid PDF')
@@ -178,8 +183,8 @@ def archive(row,path,check):
     return ''
 
 
-def fetch(row,path,check):
+def fetch(row,path,check,report=None):
     if shutil.disk_usage(path.parent).free<2*1024**3:
         raise Unavailable('本地空间不足，已暂停获取')
     fn={'pg':book,'pepper':comic,'xkcd':comic,'ia':archive}[row['origin']]
-    return fn(row,path,check)
+    return fn(row,path,check,report)

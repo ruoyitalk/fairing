@@ -20,7 +20,7 @@ TOPICS={
     '商业兴衰':'生意|企业|公司|商业|创始|经济|投资|金融|创业|大败局|市场|老板|工厂|品牌|财富',
     '历史社会':'年代|历史|朝代|改革|社会|城市|政治|皇帝|文明|移民|战争|乡绅|史记',
     '心理关系':'心理|关系|自我|焦虑|情绪|爱人|婚姻|亲密|父母|朋友|家庭|沟通|成长|记忆|认知',
-    '文学故事':'故事|小说|散文|文学|作家|随笔|余华|王小波|鲁迅|汪曾祺|诗人|荒诞',
+    '文学故事':'故事|小说|散文|文学|作家|随笔|余华|鲁迅|汪曾祺|诗人|荒诞',
     '实用新知':'方法|学习|体验|工具|指南|实践|如何|技术|效率|工作流|操作|技巧|教程'
 }
 BLOCK=re.compile(r'大模型.{0,6}(训练|架构|推理)|模型内核|显卡|GPU|CUDA|\barxiv\b|LLM.{0,8}(training|inference)|微调|预训练|跑分|论文速递|抽奖|折扣码|限时优惠|开售|促销|会议报名|征稿|早报|入群|招募',re.I)
@@ -62,7 +62,7 @@ def features(d):
     category=guide.subject_filter(d)
     if category:
         topic=category
-    d.update(topic=topic,style=style,ready=d['fmt'] not in ('listing','wanted'),
+    d.update(topic=d.get('subject') or topic,style=style,ready=d['fmt'] not in ('listing','wanted'),
              filtered=bool(category or BLOCK.search(title)),
              minutes=max(1,round(d.get('length',0)/380)) if d['fmt']=='text' else 0)
     if d['kind']=='article':
@@ -98,13 +98,17 @@ def local_history():
         return ()
 
 
-def recommend(items,date=None,*,reading_order=None,history=()):
+def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
     date=date or today()
     pref,styles,credit=Counter(),Counter(),Counter()
     explicit=[]
     rejected=set()
     for d in items:
         features(d)
+        if d.get('archive'):
+            d['dismissed']=d.get('feedback') in NEGATIVE
+            d['suggestible']=False
+            continue
         kind=d['kind']
         v=d.get('feedback')
         if v in NEGATIVE:
@@ -147,19 +151,38 @@ def recommend(items,date=None,*,reading_order=None,history=()):
             base+=max(-1,min(1,legacy))
             if d.get('day')==date:
                 base+=1
-        if not HAN.search(d['title']):
+        if not HAN.search(d['title']) and not d.get('shortTitle'):
             base-=1
         if d.get('feedback') in ('收获','喜欢') or d.get('favorite'):
             base+=2
         return base+jitter(d)*.65
     old_dislikes={url for url,_,v in history if v<0}
     for d in items:
+        if d.get('archive'):
+            continue
         restore=d.get('feedback') in ('喜欢','收获') or d.get('favorite')
         d['dismissed']=d.get('feedback') in NEGATIVE or (not restore and (
             (d['kind'],norm(d['title'])) in rejected or
             (d['kind']=='article' and d.get('url') in old_dislikes)))
         d['suggestible']=bool(d['ready'] and not (d.get('position') or d.get('finished'))
                               and not d['dismissed'] and not d['filtered'])
+    if offers is not None:
+        # Book suggestions can include downloads, independently from the ready-only feed.
+        for d in offers:
+            features(d)
+            d['dismissed']=d.get('feedback') in NEGATIVE or (d['kind'],norm(d['title'])) in rejected
+            d['suggestible']=False
+        eligible=[x for x in offers if not x['dismissed'] and not x['filtered']]
+        weights={x['id']:rank(x)+int(x.get('language')=='中文')+2*bool(x.get('approachable'))
+                 for x in eligible}
+        offers.clear()
+        topics,authors=Counter(),Counter()
+        while eligible:
+            pick=max(eligible,key=lambda x:weights[x['id']]-3*topics[x['topic']]-2*authors[x['author']])
+            eligible.remove(pick)
+            offers.append(pick)
+            topics[pick['topic']]+=1
+            authors[pick['author']]+=1
     pool=[d for d in items if d['suggestible']]
     scores={d['id']:rank(d) for d in pool}
     pool.sort(key=lambda d:scores[d['id']],reverse=True)
