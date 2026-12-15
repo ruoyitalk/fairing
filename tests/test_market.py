@@ -422,6 +422,34 @@ def test_upgrading_a_saved_catalogue_is_idempotent(queue):
             assert c.execute('PRAGMA quick_check').fetchone()[0]=='ok'
 
 
+def test_same_day_upgrade_fills_missing_dates_without_repeating_the_download(queue):
+    a,rows=queue
+    raw=gzip.compress(as_csv([{'Text#':str(i),'Type':'Text','Issued':'2026-12-12',
+        'Authors':'Anne','Title':f'The Room {i}','Language':'en','Subjects':'Detective stories'}
+        for i in range(5000)]))
+    with catalogue.database() as c:
+        c.execute("INSERT OR REPLACE INTO updated VALUES('pg',?)",(int(datetime.now().timestamp()),))
+    assert not a.post(SEARCH,json={'view':'recent'}).json()['results']
+    calls=[]
+    def load():
+        calls.append('pg')
+        with catalogue.database() as c:
+            catalogue.install(c,'pg',raw)
+    catalogue.check_source('pg',load)
+    assert calls==['pg']
+    assert a.post(SEARCH,json={'view':'recent'}).json()['results'][0]['subject']=='反转推理'
+    catalogue.check_source('pg',load)
+    assert calls==['pg']
+    # Even an unchanged publisher file must repair an incomplete local index.
+    with catalogue.database() as c:
+        c.execute('DELETE FROM book_hints WHERE id=(SELECT min(id) FROM book_hints)')
+    catalogue.check_source('pg',load)
+    assert calls==['pg','pg']
+    with catalogue.database() as c:
+        assert c.execute('SELECT count(*) FROM book_hints').fetchone()[0]==5000
+    assert catalogue.get(rows[1]['id'])['origin']=='pepper'
+
+
 def test_more_than_one_bulletin_per_day_and_no_retrieval_when_unchanged(queue,monkeypatch):
     a,_=queue
     host=book_news.FJNU

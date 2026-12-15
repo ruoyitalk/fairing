@@ -220,13 +220,21 @@ def database(path=None):
         c.close()
 
 
+def _hints_ready(c,books=None):
+    # A previous reader may have checked the catalogue earlier today without
+    # storing the digital release dates and subjects required by this reader.
+    if books is None:
+        books=c.execute("SELECT count(*) FROM editions WHERE origin='pg'").fetchone()[0]
+    return books>0 and books==c.execute('SELECT count(*) FROM book_hints').fetchone()[0]
+
+
 def install(c,origin,raw):
     # The daily job checks the source even when the publisher updates only weekly.
     # Avoid rebuilding 78k entries when the provider file has not changed.
     digest=sha256(b'topics-v2'+raw).hexdigest()
     current=c.execute('SELECT digest FROM index_revisions WHERE origin=?',(origin,)).fetchone()
     old=c.execute('SELECT count(*) FROM editions WHERE origin=?',(origin,)).fetchone()[0]
-    if current and current[0]==digest and old:
+    if current and current[0]==digest and old and (origin!='pg' or _hints_ready(c,old)):
         c.execute('INSERT OR REPLACE INTO updated VALUES(?,?)',(origin,int(time.time())))
         return old
     rows=list(parse(origin,raw))
@@ -292,8 +300,8 @@ def check_source(origin,update):
     """One successful refresh per local day, independent of yesterday's end time."""
     with database() as c:
         row=c.execute('SELECT stamp FROM updated WHERE origin=?',(origin,)).fetchone()
-    if row and checked_today(row[0]):
-        return
+        if row and checked_today(row[0]) and (origin!='pg' or _hints_ready(c)):
+            return
     failed=False
     try:
         update()
