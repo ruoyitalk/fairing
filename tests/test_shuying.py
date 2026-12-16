@@ -38,6 +38,44 @@ def test_only_private_transport_can_serve_books(instance):
         assert not socket.exists()
 
 
+def test_bookmarks_preserve_progress_and_do_not_leak_between_works(instance):
+    from reading import store
+    with TestClient(instance) as client:
+        books=store.catalogue()
+        story=next(b for b in books if b['title']=='小城故事')
+        comic=next(b for b in books if b['fmt']=='cbz')
+        path='/api/v1/works/'+story['id']
+        other='/api/v1/works/'+comic['id']
+        assert client.get(path+'/place').json()==dict(position=None,rev=0,finished=False,touched=0,bookmarks=[])
+        position=dict(mode='text',unit=0,offset=.15,percent=7.5,cfi='')
+        assert client.post(path+'/state',json=dict(rev=0,position=position)).json()=={'rev':1}
+        def patch(payload,url=path,code=200):
+            response=client.post(url+'/bookmarks',json=payload)
+            assert response.status_code==code
+            return response.json()
+        later=dict(id='b'*32,action='add',position=dict(position,unit=1,percent=57.5))
+        first=dict(id='a'*32,action='add',position=position)
+        assert len(patch(later)['bookmarks'])==1
+        assert len(patch(later)['bookmarks'])==1
+        assert [b['id'] for b in patch(first)['bookmarks']]==['a'*32,'b'*32]
+        assert patch(dict(id=first['id'],action='remove'))['rev']==1
+        assert len(patch(first)['bookmarks'])==1
+        now=client.get(path+'/place').json()
+        assert now['rev']==1 and now['position']==position and now['bookmarks'][0]['position']['unit']==1
+        assert client.get(other+'/place').json()['bookmarks']==[]
+        patch(first,url=other,code=400)
+        patch(dict(first,id='../../'),code=422)
+        patch(dict(first,position=dict(position,unit=2)),code=400)
+        patch(dict(first,position=dict(position,offset=1.1)),code=422)
+        patch(dict(first,action='remove'),code=400)
+        patch(dict(first,position=None),code=400)
+        assert client.get('/api/v1/works/missing/place').status_code==404
+        assert client.post(path+'/state',json=dict(rev=1,position=later['position'])).json()=={'rev':2}
+        from reading import bookmarks
+        bookmarks.setup()
+        assert len(client.get(path+'/place').json()['bookmarks'])==1
+
+
 def test_startup_preserves_unexpected_files(instance):
     from reading.engine import public_app
     with TemporaryDirectory(prefix="shuying-",dir="/tmp") as directory:

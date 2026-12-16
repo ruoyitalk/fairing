@@ -18,15 +18,20 @@ test('the shelf, search and article views keep the shared address and one progre
     sessionStorage:w.sessionStorage,matchMedia:()=>({matches:false,addEventListener(){}})});
   const calls=[];
   const id='f'.repeat(32);
+  let catalogue=[];
   globalThis.fetch=async (url,opts)=>{
     calls.push([url,opts]);
     if(url===base+'/api/v1/library')return Response.json({picks:[id],items:[
       {id,kind:'book',fmt:'epub',title:'远岛',ready:true,author:'方明',favorite:true,cover:true}
     ],sources:[],today:'2026-12-01',market:{}});
     if(url===base+'/api/v1/requests')return Response.json({requests:[]});
-    if(url===base+'/api/v1/catalogue')return Response.json({results:[],more:false});
+    if(url===base+'/api/v1/catalogue')return Response.json({results:catalogue,more:false});
     throw Error('Unexpected route '+url);
   };
+  catalogue=[
+    {id:'a'.repeat(32),kind:'book',title:'远岛来信',fmt:'listing',edition:true},
+    {id:'e'.repeat(32),kind:'book',title:'远岛旧事',fmt:'listing',edition:true,url:''}
+  ];
   w.sessionStorage.setItem('shuying:book-search','远岛');
   await import('../reading/web/home.js');
   for(let i=0;i<6;i++)await wait();
@@ -36,13 +41,46 @@ test('the shelf, search and article views keep the shared address and one progre
   assert.equal(w.location.search,'');
   assert.equal(w.document.querySelector('#mast .brand').pathname,'/');
   assert.equal(w.document.querySelectorAll('a[href="/cinema/requests"]').length,1);
-  assert.equal(w.document.querySelector('#mast [aria-current=page]').pathname,base+'/');
+  assert.equal(w.document.querySelectorAll('#mast [aria-current=page]').length,1);
+  assert.equal(w.document.querySelector('#mast [aria-current=page]').pathname,base+'/search');
   assert.ok(w.document.querySelector('#app a[href="/cinema?search=film"]'));
   assert.ok(w.document.querySelector('#open-search[aria-current=page]'));
+  for(let i=0;i<40&&!w.document.querySelector('.book-result');i++){
+    await new Promise(r=>setTimeout(r,20))
+  }
+  assert.equal(w.document.querySelectorAll('.book-result [data-do=order]').length,2);
+  assert.equal(w.document.querySelectorAll('.book-result [data-do=read]').length,0);
+  const find=async term=>{
+    const field=w.document.querySelector('#query');
+    field.value=term;
+    field.dispatchEvent(new w.Event('input',{bubbles:true}));
+    for(let i=0;i<50&&w.document.querySelector('#editions')?.textContent.includes('正在查');i++)
+      await new Promise(r=>setTimeout(r,20));
+    assert.ok(!w.document.querySelector('#editions').textContent.includes('正在查'));
+  };
+  const button=op=>w.document.querySelector('[data-do="'+op+'"]');
+  catalogue=[{id,kind:'book',title:'远岛',fmt:'listing',edition:true,url:''}];
+  await find('方明');
+  assert.ok(button('read'));
+  assert.equal(button('request-title'),null);
+  assert.equal(button('order'),null);
+  catalogue=[];
+  await find('远岛');
+  assert.equal(button('request-title'),null);
+  await find('海上 <春风>');
+  button('request-title').click();
+  assert.ok(w.document.querySelector('#panel').open);
+  assert.equal(button('title-book').dataset.id,'海上 <春风>');
+  assert.equal(button('title-comic').dataset.id,'海上 <春风>');
+  w.document.querySelector('#panel [data-do=close]').click();
+  assert.ok(!w.document.querySelector('#panel').open);
+  assert.ok(!calls.some(([u,opts])=>u.endsWith('/requests')&&opts?.method==='POST'));
   for(const route of ['/shelf','/articles','/']){
     w.document.querySelector('.masthead nav a[href="'+base+route+'"]').click();
     await wait();
     assert.equal(w.location.pathname,base+route);
+    assert.equal(w.document.querySelectorAll('#mast [aria-current=page]').length,1);
+    assert.equal(w.document.querySelector('#mast [aria-current=page]').pathname,base+'/');
     assert.equal(w.document.querySelector('.masthead nav [aria-current=page]').pathname,base+route);
     assert.ok(w.document.title.endsWith('若呓书影'));
     assert.ok([...w.document.querySelectorAll('#app a')].every(a=>a.pathname.startsWith('/cinema/')));

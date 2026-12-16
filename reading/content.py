@@ -15,13 +15,11 @@ from fastapi.responses import FileResponse, Response
 
 from pydantic import BaseModel, Field
 
-from . import store, sources, orders, catalogue, translation, shelf, market, guide
+from . import bookmarks, store, sources, orders, catalogue, translation, shelf, market, guide
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import NEGATIVE, features, recommend, local_history
 from .weekly import edition, takeaway
-
-MOVIES = os.environ['SHUYING_ORIGIN']
 
 PUBLIC = Path(__file__).parent/'web'
 
@@ -41,8 +39,7 @@ api=APIRouter(prefix='/api/v1')
 
 @api.get('/continue')
 def continue_reading():
-    # The shared home screen needs only one title and a position. It should not
-    # refresh feeds, match notices, rank the catalogue or send the shelf to the browser.
+    # A small resume response for opening the latest book without fetching recommendations.
     with store.db() as db:
         rows=db.execute("""SELECT w.id, w.title, w.kind, w.source, w.fmt, w.excerpt, w.units,
                            s.feedback, s.position, s.favorite
@@ -78,7 +75,6 @@ def library():
     for item in items:
         item['excerpt']=item['excerpt'][:145]
     weekly=edition(day)
-    weekly['seerr']=MOVIES
     return {'items':items,'offers':offers,'catalogue':catalogue.overview(),'market':market.overview(),
             'picks':selected,'readingOrder':order,'today':day,'sources':feeds,'weekly':weekly}
 
@@ -173,6 +169,33 @@ class Position(BaseModel):
     offset:float=Field(ge=0,le=1)
     percent:float=Field(ge=0,le=100)
     cfi:str=Field(default='',max_length=2000)
+
+class BookmarkChange(BaseModel):
+    id:str=Field(pattern=r'^[0-9a-f]{32}$')
+    action:Literal['add','remove']
+    position:Position|None=None
+
+
+def reading_place(key,change=None):
+    try:
+        return bookmarks.place(key,change)
+    except KeyError:
+        raise HTTPException(404,'未找到可读的作品')
+    except ValueError:
+        raise HTTPException(400,'书签位置无效')
+
+
+@api.get('/works/{key}/place')
+def place(key:str):
+    return reading_place(key)
+
+
+@api.post('/works/{key}/bookmarks')
+def bookmark(key:str,change:BookmarkChange):
+    if (change.action=='add')!=(change.position is not None):
+        raise HTTPException(400,'请核对书签操作')
+    return reading_place(key,(change.id,change.position.model_dump() if change.position else None))
+
 
 class Mark(BaseModel):
     favorite:bool|None=None

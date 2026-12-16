@@ -50,7 +50,7 @@ def run(readonly=True):
     html=a.get(base+'/').content.decode()
     assert '若呓阅读' in html
     assets=re.search(r'src="(/static/r-[0-9a-f]{16})/home\.js"',html)[1]
-    for page in ['/shelf?filter=书籍&page=2','/articles?page=2','/search','/requests','/weekly','/weekly/films']:
+    for page in ['/shelf?filter=书籍&page=2','/articles?page=2','/search','/requests','/weekly']:
         view=a.get(base+page)
         assert view.status_code==200 and assets+'/home.js' in view.text and 'href="/weekly"' in view.text
     print('protected library, article, search, request and supplement routes verified')
@@ -71,8 +71,8 @@ def run(readonly=True):
             assert all(x['notice'] and x['fmt']=='wanted' and 'origin' not in x for x in rows)
     print('verified local discovery views without requesting a download')
     weekly=data['weekly']
-    assert len(weekly['films'])==5 and weekly['lab'] in ('time','life','vote','road')
-    assert all(row['choices'] for row in weekly['films'])
+    assert weekly['lab'] in ('time','life','vote','road')
+    assert 'films' not in weekly
     for lab in ('time','life','vote','road'):
         r=a.get(base+'/api/v1/labs/'+lab+'/download')
         assert r.status_code==200 and 'attachment;' in r.headers['content-disposition']

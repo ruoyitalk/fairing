@@ -55,6 +55,19 @@ def test_consistent_backup_preserves_progress_queue_and_originals(tmp_path):
                     pass
             assert worker['snapshot'](tmp_path,backup)==[1,1,1]
         assert backup.stat().st_mode & 0o777 == 0o600
+        before = worker['saved_rows'](backup)
+        trial = tmp_path/'trial.sqlite'
+        worker['snapshot'](tmp_path,trial)
+        with contextlib.closing(sqlite3.connect(trial)) as candidate:
+            candidate.execute('CREATE TABLE reading_bookmarks(work TEXT,id TEXT,position TEXT)')
+            candidate.commit()
+            assert worker['saved_rows'](trial) == before
+            candidate.execute("UPDATE state SET position=32")
+            candidate.commit()
+            assert worker['saved_rows'](trial)['state'] != before['state']
+            candidate.execute("INSERT INTO reading_bookmarks VALUES('sample.epub','pin','32')")
+            candidate.commit()
+            assert worker['saved_rows'](trial)['reading_bookmarks'] != before['reading_bookmarks']
         with live:
             live.execute('UPDATE state SET position=32')
         with contextlib.closing(sqlite3.connect(backup)) as restored:

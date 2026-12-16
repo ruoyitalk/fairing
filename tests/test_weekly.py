@@ -1,4 +1,3 @@
-import re
 import runpy
 from pathlib import Path
 from datetime import date, timedelta
@@ -9,23 +8,14 @@ from reading.ranking import recommend
 from reading.weekly import LABS, edition, takeaway
 
 
-def test_editorial_rotation_keeps_four_familiar_and_one_new():
+def test_weekly_tools_rotate_without_a_second_movie_catalogue():
     monday = date(2026, 12, 14)
-    paths = set()
     for n in range(8):
         day = monday + timedelta(weeks=n)
         pick = edition(day.isoformat())
         assert pick == edition((day+timedelta(days=6)).isoformat())
         assert pick['week'] == day.isoformat() and pick['lab'] == LABS[n % 4]
-        assert len(pick['films']) == 5
-        assert pick['films'][-1]['theme'] == '换个世界'
-        for shelf in pick['films']:
-            options = shelf['choices']
-            assert len(options)==len({opt['path'] for opt in options})==8
-            assert all(opt['reason'] and opt['score']>=7 for opt in options)
-            assert all(re.fullmatch(r'(tv|movie)/[1-9][0-9]*', opt['path']) for opt in options)
-            paths.add(options[0]['path'])
-    assert len(paths)==40
+        assert set(pick)=={'week','lab'}
 
 
 def test_science_and_industry_keep_explicit_exclusions():

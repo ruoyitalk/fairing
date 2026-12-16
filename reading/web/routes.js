@@ -7,8 +7,8 @@ export function readerURL(path){
 }
 // Only these local addresses may be restored after a sign-in.
 export const pages = {
-  '/':'首页', '/shelf':'书架', '/articles':'文章', '/search':'找书',
-  '/requests':'下载', '/weekly':'小工具', '/weekly/films':'本周片单'
+  '/':'阅读', '/shelf':'书架', '/articles':'文章', '/search':'找书',
+  '/requests':'下载', '/weekly':'小工具'
 };
 const aliases = { '#home':'/', '#shelf':'/shelf', '#discover':'/articles',
   '#search':'/search', '#requests':'/requests', '#week':'/weekly' };
@@ -70,16 +70,17 @@ function spread(rows,credit){
   return first.concat(others)
 }
 export function shelfRows(items){
-  const active=items.filter(x=>!x.archive&&!x.dismissed);
-  const owned=active.filter(x=>x.ready&&x.kind!=='article');
-  const saved=items.filter(x=>x.ready&&x.kind!=='article'&&!x.dismissed&&(!x.archive||x.favorite));
+  const available=items.filter(x=>!x.dismissed&&(!x.archive||x.favorite));
+  const recent=(a,b)=>(b.touched||0)-(a.touched||0);
+  const owned=available.filter(x=>x.ready&&x.kind!=='article').sort(recent);
   return new Map([
-    ['全部',saved],
-    ['在读',active.filter(x=>x.position&&!x.finished).sort((a,b)=>b.touched-a.touched)],
-    ['想读',active.filter(x=>x.want)],['收藏',items.filter(x=>x.favorite&&!x.dismissed)],
-    ['读完',active.filter(x=>x.finished)],['书籍',owned.filter(x=>x.kind==='book')],
+    ['全部',owned],
+    ['在读',available.filter(x=>x.ready&&x.position&&x.position.percent<100&&!x.finished).sort(recent)],
+    ['未读',owned.filter(x=>!x.position&&!x.finished)],
+    ['想读',available.filter(x=>x.want)],['收藏',available.filter(x=>x.favorite)],
+    ['读完',available.filter(x=>x.finished)],['书籍',owned.filter(x=>x.kind==='book')],
     ['漫画',owned.filter(x=>x.kind==='comic')],['不感兴趣',items.filter(x=>x.dismissed)],
-    ['旧资料',items.filter(x=>x.archive)]
+    ['旧资料',items.filter(x=>x.archive&&x.archive!=='验收样例')]
   ])
 }
 

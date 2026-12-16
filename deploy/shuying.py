@@ -2,6 +2,7 @@
 import contextlib
 import fcntl
 import grp
+import hashlib
 import http.client
 import json
 import os
@@ -47,6 +48,21 @@ def snapshot(data, target):
             counts = [dest.execute('SELECT COUNT(*) FROM '+table).fetchone()[0]
                       for table in ('files','state','reading_requests')]
     return counts
+
+
+def saved_rows(database):
+    """Compare the entire original index, progress, jobs and prior pins on the isolated copy."""
+    result = {}
+    with contextlib.closing(sqlite3.connect(database.as_uri()+'?mode=ro', uri=True)) as conn:
+        for table in ('files','state','reading_requests','reading_bookmarks'):
+            digest = hashlib.sha256()
+            exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+            # The first release with bookmarks adds an empty table to existing libraries.
+            if table != 'reading_bookmarks' or exists:
+                for row in conn.execute('SELECT * FROM '+table+' ORDER BY rowid'):
+                    digest.update(repr(row).encode('utf-8') + b'\n')
+            result[table] = digest.digest()
+    return result
 
 
 def socket_dir(path):
@@ -106,6 +122,13 @@ def private_read(directory):
     require(b'/cinema/reading/static/r-' in get('/'), 'Reader page missing')
     library = json.loads(get('/api/v1/library'))
     require(bool(library.get('items')), 'Empty library')
+    require(not {'films','seerr'}.intersection(library.get('weekly',{})), 'Unexpected film section')
+    key = next((item['id'] for item in library['items'] if item.get('ready') and
+                re.fullmatch('[a-zA-Z0-9_-]+',item.get('id',''))), None)
+    require(key, 'No readable work')
+    location = json.loads(get('/api/v1/works/'+key+'/place'))
+    require(isinstance(location['bookmarks'], list) and 'position' in location and 'rev' in location,
+            'No single-book location')
     require(isinstance(json.loads(get('/api/v1/requests'))['requests'], list), 'No queue')
     require('item' in json.loads(get('/api/v1/continue')), 'No resume endpoint')
     print('Private shelf and queue verified', flush=True)
@@ -150,6 +173,7 @@ def trial(ctx, origin):
         socket_dir(sockets)
         target = root/'reading.sqlite'
         before = snapshot(ctx['data'],target)
+        records = saved_rows(target)
         os.chown(root,1000,1000)
         os.chown(target,1000,1000)
         # Keep the downloader idle even when the actual queue has outstanding jobs.
@@ -166,6 +190,8 @@ def trial(ctx, origin):
                 docker('stop','-t','12',cid)
                 docker('rm',cid)
         require(before == snapshot(root,root/'after.sqlite'),'Trial altered record counts')
+        require(records == saved_rows(root/'after.sqlite'),'Trial altered saved library records')
+        print('Verified index, progress, requests and bookmark rows on the isolated copy',flush=True)
         print('Isolated copy verified, file/state/queue counts',*before,flush=True)
 
 

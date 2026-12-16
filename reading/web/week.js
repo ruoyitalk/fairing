@@ -9,57 +9,13 @@ const stories={
   vote:['每个人都知道自己想要什么，集体却能绕圈','多数人可以同时更喜欢甲胜过乙、乙胜过丙、丙胜过甲。主持人决定哪两项先表决时，也可能决定结果。','斯坦福哲学百科','https://plato.stanford.edu/archives/sum2012/entries/voting-methods/']
 };
 const external='target="_blank" rel="noopener noreferrer"';
-const prefKey='reading:film-edition';
 
-function positions(weekly){
-  let saved;
-  try{saved=JSON.parse(localStorage.getItem(prefKey))}catch{}
-  return weekly.films.map(({choices},i)=>{
-    const n=saved?.week===weekly.week && saved.index?.[i];
-    return Number.isInteger(n)&&n>=0&&n<choices.length?n:0;
-  });
-}
-
-export function weeklyPage(weekly,films){
-  const head=`<nav class="sections" aria-label="小工具与片单">
-      <a href="${base}/weekly" ${films?'':'aria-current="page"'}>小工具</a>
-      <a href="${base}/weekly/films" ${films?'aria-current="page"':''}>本周片单</a>
-    </nav>`;
-  if(films)return head+`<div class="film-label"><small>每周一更新 · 5 部影视</small>
-    <a id="film-home" ${external}>Seerr 选片 ↗</a></div>
-    <div id="films"></div><small>TMDb 评分采自 2026 年 12 月 14 日。换片仅在本机保留一周。</small>`;
-  return head+`<div id="week-switch" class="filters" role="group" aria-label="选择工具"></div>
+export function weeklyPage(){
+  return `<div id="week-switch" class="filters" role="group" aria-label="选择工具"></div>
     <section class="week-spread"><div id="week-lab"></div><aside class="week-notes" id="week-notes"></aside></section>`;
 }
 
-function filmList(root,weekly,esc){
-  const el=s=>root.querySelector(s), index=positions(weekly);
-  const seerr=weekly.seerr;
-  el('#film-home').href=seerr;
-  function film(i){
-    const {theme,choices}=weekly.films[i],f=choices[index[i]];
-    return `<a class="film-open" href="${seerr}/${esc(f.path)}" ${external}>
-      <span class="eyebrow">${esc(theme)} · ${f.path.startsWith('tv/')?'剧集':'电影'} · ${Number(f.score).toFixed(1)} 分</span>
-      <h3>${esc(f.title)} ↗</h3><span>${esc(f.reason)}</span></a>
-      <button class="secondary" type="button" aria-label="换一部${esc(theme)}">换一部</button>`;
-  }
-  const films=el('#films');
-  weekly.films.forEach((_,i)=>{
-    const area=document.createElement('article');
-    area.className='film-item';area.innerHTML=film(i);
-    area.onclick=e=>{
-      if(!e.target.closest('button'))return;
-      index[i]=(index[i]+1)%weekly.films[i].choices.length;
-      area.innerHTML=film(i);
-      area.querySelector('button').focus({preventScroll:true});
-      try{localStorage.setItem(prefKey,JSON.stringify({week:weekly.week,index}))}catch{}
-    };
-    films.appendChild(area);
-  });
-}
-
-export function mountWeek(root,weekly,articles,row,esc,films){
-  if(films)return filmList(root,weekly,esc);
+export function mountWeek(root,weekly,articles,row,esc){
   const el=s=>root.querySelector(s);
   const switches=el('#week-switch');
   const keys=[weekly.lab,...Object.keys(labs).filter(key=>key!==weekly.lab)];

@@ -15,7 +15,7 @@ test('restore links from an actual Location shape after login, reload and back',
   }
   assert.equal(returnPath({pathname:'/articles',search:'?page=3'}),'/articles?page=3');
   assert.equal(returnPath({pathname:'/search',search:'?q=private'}),'/search');
-  assert.equal(returnPath({pathname:'/weekly/films',search:''}),'/weekly/films');
+  assert.equal(returnPath({pathname:'/weekly/films',search:''}),'/');
   for(const [alias,path] of Object.entries({week:'/weekly',home:'/',search:'/search',requests:'/requests',shelf:'/shelf',discover:'/articles'})){
     assert.equal(readerPath('/','#'+alias),path)
   }
@@ -46,13 +46,9 @@ test('recommendations keep exclusions and put different sources and authors firs
   assert.equal(frontPage([],items.slice(0,3)).canRotate,false);
   assert.deepEqual(frontPage([],[]).books,[]);
 });
-test('the feature and the films are separate page bodies',()=>{
-  const issue={week:'2026-12-14'};
-  assert.match(weeklyPage(issue,false),/id="week-lab"/);
-  assert.doesNotMatch(weeklyPage(issue,false),/id="films"/);
-  assert.match(weeklyPage(issue,true),/id="films"/);
-  assert.doesNotMatch(weeklyPage(issue,true),/id="week-switch"/);
-  for(const side of [true,false])assert.match(weeklyPage(issue,side),/href="\/cinema\/reading\/weekly\/films"/)
+test('reading tools stay independent of the film catalogue',()=>{
+  assert.match(weeklyPage(),/id="week-lab"/);
+  assert.doesNotMatch(weeklyPage(),/film|片单|Seerr/i);
 });
 
 import {displayTitle} from '../reading/web/routes.js';

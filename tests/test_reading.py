@@ -81,8 +81,7 @@ def test_identity_and_legacy(instance):
 def test_week_and_offline_download(instance):
     client=browser(instance)
     data=client.get('/api/v1/library').json()
-    assert data['weekly']['seerr']=='https://movie.reading.test'
-    assert len(data['weekly']['films'])==5
+    assert set(data['weekly'])=={'week','lab'}
     for key in ('time','life','vote','road'):
         r=client.get('/api/v1/labs/'+key+'/download')
         assert r.status_code==200 and 'attachment;' in r.headers['content-disposition']
@@ -196,7 +195,7 @@ def test_library_pages_and_ranked_catalogue(instance):
     public=public_browser()
     from reading.content import ASSETS
     signed=browser(instance)
-    for path in ('/shelf?filter=书籍&page=2','/articles?page=2','/search','/weekly','/weekly/films'):
+    for path in ('/shelf?filter=书籍&page=2','/articles?page=2','/search','/weekly'):
         entry=public.get(path)
         assert entry.status_code==302
         assert entry.headers['location']=='https://movie.reading.test/cinema/reading'+path.split('?')[0]
@@ -205,6 +204,7 @@ def test_library_pages_and_ranked_catalogue(instance):
         assert page.status_code==200 and '/cinema/reading'+ASSETS+'/home.js' in page.text
         assert 'href="/cinema/reading/weekly"' in page.text and 'no-store' in page.headers['cache-control']
     assert public.get('/api/v1/library').status_code==404
+    assert signed.get('/weekly/films').status_code==404
     assert signed.get('/weekly/unlisted').status_code==404
     assert signed.get(ASSETS+'/routes.js').status_code==200
     data=signed.get('/api/v1/library').json()

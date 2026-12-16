@@ -1,6 +1,7 @@
 import {base} from './routes.js';
 import {enableTranslation,articleGuide} from './passage.js';
 import {displayToc,prose,readingPercent,titlePage} from './parallel.js';
+import {readingPlaces} from './places.js';
 const $=s=>document.querySelector(s);
 const clamp=n=>Math.min(1,Math.max(0,n));
 const vendor=file=>new URL('./vendor/'+file,import.meta.url).href;
@@ -18,16 +19,22 @@ export async function openReader(x,preview,api,warn,after) {
   let unit=preview?x.preview:(x.position?.unit||0), total=x.units||1, rev=x.rev, toc=[],original=false;
   let font=Number(localStorage.getItem('reading-size'))||20, blocked=false, active=true;
   let chapter=new AbortController(),firstText=0;
-  let pdf,book,rendition,pending,seq=0,loaded=false,timeout,saveChain=Promise.resolve();
+  let pdf,book,rendition,pending,seq=0,loaded=false,timeout,saveChain=Promise.resolve(),leaving=false;
+  let current=preview?null:x.position;
   const events=new AbortController(), signal=events.signal;
   host.innerHTML=`<div class="bar"><button class="quiet" id="exit">‹ 返回</button><strong></strong>
     <button id="translate" class="quiet" hidden>翻译</button>
-    <button id="type" class="quiet" aria-label="阅读排版" title="阅读排版">Aa</button></div>
+    <button id="type" class="quiet" aria-label="阅读排版" title="阅读排版">Aa</button>
+    <button id="pin" class="quiet" aria-label="添加书签" disabled><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z"/></svg></button></div>
     <div id="scroll"></div><div class="bar end"><button class="quiet" id="prev">上一节</button>
-    <select aria-label="目录" id="toc"></select><small id="percent"></small><button class="quiet" id="next">下一节</button></div><div id="meter"></div>
+    <select aria-label="目录和书签" id="toc"></select>
+    <button class="quiet" id="return-place" hidden aria-label="返回原处" title="返回原处"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 4-6 6 6 6M3 10h12a5 5 0 0 1 0 10h-2"/></svg></button>
+    <small id="percent"></small><button class="quiet" id="next">下一节</button></div><div id="meter"></div>
+    <button id="restore-tools" class="quiet" aria-label="显示工具栏" hidden></button>
     <dialog id="type-dialog" aria-label="阅读排版"><div class="head"><h3>阅读排版</h3><button class="quiet dismiss">完成</button></div>
       <div class="type-row"><button class="secondary" id="smaller">缩小</button><output id="font-size"></output><button class="secondary" id="larger">放大</button></div>
       <div class="type-row"><button id="night" class="secondary">切换明暗</button><button class="secondary" id="mode" hidden></button></div>
+      <p class="muted">轻点正文中间收起或显示工具栏。点书签图标保存位置，再从下方目录返回。</p>
     </dialog>
     <dialog id="translation" aria-label="翻译"><div class="head"><h3>翻译</h3><button class="quiet dismiss">关闭</button></div>
       <p class="passage" dir="auto"></p><p class="clue" hidden></p><p class="translated" role="status"></p><small></small>
@@ -35,23 +42,32 @@ export async function openReader(x,preview,api,warn,after) {
       <option value="ko">韩语</option><option value="de">德语</option><option value="es">西班牙语</option><option value="fr">法语</option></select>
       <button class="ask-hint secondary" hidden></button><button class="recall secondary" hidden></button><button class="do-translate">翻译成中文</button></div>
     </dialog>`;
-  const background=document.querySelectorAll('body > header, body > main');
+  const background=document.querySelectorAll('body > header, body > main, body > .top');
   background.forEach(el=>el.inert=true);
   host.hidden=false;document.body.classList.add('reading');host.querySelector('strong').textContent=x.title;
   host.classList.toggle('night',localStorage.getItem('reading-night')==='yes');
   const sc=$('#scroll'), picker=$('#toc'), prev=$('#prev'),next=$('#next'),toggle=$('#mode');
   const tools=$('#type-dialog'),setPassage=enableTranslation(host,sc,api,path,warn);
+  const places=readingPlaces(host,x,preview,api,warn,visit);
+  const restore=$('#restore-tools');
+  history.pushState({reading:true},'');
+  $('#exit').focus({preventScroll:true});
   $('#type').onclick=()=>tools.showModal();
   tools.querySelector('.dismiss').onclick=()=>tools.close();
   function showProgress(val){
-    $('#meter').style.width=val+'%';$('#percent').textContent=preview?'试读':(Math.round(val)+'%')
+    $('#meter').style.width=val+'%';restore.textContent=$('#percent').textContent=preview?'试读':(Math.round(val)+'%')
   }
   function update(offset,cfi=''){
-    if(!active||!loaded||blocked)return;
+    if(!active||!loaded)return;
     const percent=readingPercent(unit,offset,total,mode==='text'||mode==='epub'?firstText:0);
     showProgress(percent);
     if(preview)return;
-    pending={mode,unit,offset,percent,cfi};clearTimeout(timeout);timeout=setTimeout(flush,650)
+    const position={mode,unit,offset,percent,cfi};
+    places.setPosition(position);
+    if(current&&current.mode===mode&&current.unit===unit&&Math.abs(current.offset-offset)<0.00001&&(current.cfi||'')===cfi)return;
+    current=position;
+    if(blocked)return;
+    pending=position;clearTimeout(timeout);timeout=setTimeout(flush,650)
   }
   function flush(){
     clearTimeout(timeout);
@@ -72,20 +88,15 @@ export async function openReader(x,preview,api,warn,after) {
     const paged=mode!=='text';
     prev.textContent=paged?'上一页':'上一节';next.textContent=paged?'下一页':'下一节';
     prev.disabled=mode!=='epub'&&unit===0;next.disabled=mode!=='epub'&&unit>=total-1;
-    picker.hidden=total<=1;
-    host.querySelector('.end').hidden=total<=1&&mode!=='epub';
-    if(!picker.hidden&&(picker.length!==Math.min(12000,total)||
-        toc.some((name,i)=>i<12000&&name!==picker.options[i]?.text))) {
-      picker.replaceChildren(...Array.from({length:Math.min(12000,total)},(_,i)=>new Option(toc[i]||('第 '+(i+1)+' 页'),String(i))))
-    }
-    picker.value=String(unit);
+    prev.hidden=next.hidden=total<=1&&mode!=='epub';
+    places.navigate({total,toc,unit,mode});
     toggle.hidden=x.fmt!=='epub'||x.image_pages;toggle.textContent=mode==='epub'?'纯文':'原版';
     $('#smaller').parentElement.hidden=mode==='comic';
     $('#font-size').textContent=mode==='pdf'?Math.round(font*5)+'%':font+' px';
   }
   async function display(i,offset=0){
     if(i<0||i>=total&&mode!=='pdf')return;
-    const ticket=++seq;loaded=false;
+    const ticket=++seq;loaded=false;places.setPosition(null);
     chapter.abort();chapter=new AbortController();
     unit=i;setPassage();
     sc.replaceChildren();sc.textContent='正在打开…';
@@ -155,26 +166,41 @@ export async function openReader(x,preview,api,warn,after) {
       loaded=true;update(offset)
     }catch(e){if(active&&ticket===seq){sc.textContent='这一页未能打开，请重试或切换阅读模式。';nav();warn(e.message)}}
   }
-  async function spread(cfi=''){
-    loaded=false;mode='epub';chapter.abort();setPassage();nav();
+  async function spread(cfi='',offset=0){
+    const ticket=++seq;
+    loaded=false;mode='epub';chapter.abort();setPassage();places.setPosition(null);nav();
     try{
       if(!window.JSZip)await dependency(vendor('jszip.min.js'));
       if(!window.ePub)await dependency(vendor('epub.min.js'));
-      if(!active)return;
+      if(!active||ticket!==seq)return;
       sc.innerHTML='<div id="spread"></div>';
       const file=await fetch(prefix+'/file');
       if(!file.ok)throw Error('无法取得原版');
-      book=window.ePub(await file.arrayBuffer());
+      const bytes=await file.arrayBuffer();
+      if(!active||ticket!==seq)return;
+      book=window.ePub(bytes);
       rendition=book.renderTo('spread',{width:'100%',height:'100%',spread:'none',allowScriptedContent:false});
       rendition.themes.fontSize(font+'px');
       rendition.on('relocated',loc=>{
-        if(!active||mode!=='epub')return;
+        if(!active||mode!=='epub'||ticket!==seq)return;
         unit=loc.start.index;
         const pos=loc.start.displayed;loaded=true;nav();
         update((pos.page-1)/Math.max(pos.total,1),loc.start.cfi)
       });
       await rendition.display(cfi||unit)
-    }catch{if(active){mode='text';warn('原版无法打开，已切换到文字阅读');await display(unit)}}
+    }catch{if(active&&ticket===seq){mode='text';book?.destroy();book=null;warn('原版无法打开，已切换到文字阅读');await display(unit,offset)}}
+  }
+  function visit(pos){
+    if(pos.mode==='epub'&&pos.cfi&&x.fmt==='epub'&&!x.image_pages){
+      if(mode==='epub'&&rendition)return rendition.display(pos.cfi).catch(()=>warn('原版位置已发生变化'));
+      unit=pos.unit;
+      return spread(pos.cfi,pos.offset)
+    }
+    if(mode==='epub'){
+      if(pos.mode==='epub')return rendition?.display(pos.unit);
+      mode='text';book?.destroy();book=null
+    }
+    return display(pos.unit,pos.offset)
   }
   function jump(i){
     if(mode==='epub')return rendition?.display(i);
@@ -184,7 +210,20 @@ export async function openReader(x,preview,api,warn,after) {
   sc.onscroll=()=>{if(mode!=='epub'&&loaded)update(fraction())};
   $('#prev').onclick=()=>mode==='epub'?rendition?.prev():jump(unit-1);
   next.onclick=()=>mode==='epub'?rendition?.next():jump(unit+1);
-  picker.onchange=()=>jump(Number(picker.value));
+  function focusMode(enabled){
+    const offset=current?.offset??fraction();
+    host.classList.toggle('focus',enabled);
+    restore.hidden=!enabled;
+    if(mode!=='epub')sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight);
+    else rendition?.resize();
+  }
+  restore.onclick=()=>focusMode(false);
+  sc.addEventListener('click',e=>{
+    if(!loaded||e.defaultPrevented||e.detail>1||e.target.closest('button,a,summary,select,textarea,input,[role="button"]')||window.getSelection()?.toString())return;
+    const bounds=sc.getBoundingClientRect();
+    if(bounds.width&&Math.abs((e.clientX-bounds.left)/bounds.width-0.5)>0.23)return;
+    focusMode(!host.classList.contains('focus'))
+  },{signal});
   toggle.onclick=()=>{
     tools.close();
     if(mode==='epub'){mode='text';book?.destroy();book=null;display(unit)}
@@ -194,7 +233,7 @@ export async function openReader(x,preview,api,warn,after) {
     font=Math.min(32,Math.max(15,font+diff));nav();localStorage.setItem('reading-size',String(font));
     if(mode==='epub')rendition?.themes.fontSize(font+'px');
     else if(mode==='text'&&loaded&&$('#prose')){
-      const offset=fraction();
+      const offset=current?.offset??fraction();
       $('#prose').style.setProperty('--size',font+'px');
       sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight)
     }else if(loaded)display(unit,fraction())
@@ -207,23 +246,30 @@ export async function openReader(x,preview,api,warn,after) {
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()},{signal});
   window.addEventListener('pagehide',flush,{signal});
   async function leave(){
-    if(!active)return;
-    chapter.abort();
-    await flush();
-    if(pending&&!window.confirm('当前位置未同步，仍然退出吗？'))return;
-    active=false;setPassage();events.abort();book?.destroy();pdf?.destroy();host.hidden=true;host.replaceChildren();
+    if(!active||leaving)return;
+    leaving=true;
+    await Promise.all([flush(),places.settle()]);
+    if(pending&&!window.confirm('当前位置未同步，仍然退出吗？')){
+      leaving=false;history.pushState({reading:true},'');return
+    }
+    active=false;chapter.abort();setPassage();events.abort();book?.destroy();pdf?.destroy();
+    host.hidden=true;host.classList.remove('focus');host.replaceChildren();
     background.forEach(el=>el.inert=false);
     document.body.classList.remove('reading');await after()
   }
-  $('#exit').onclick=leave;
+  $('#exit').onclick=()=>history.state?.reading?history.back():leave();
   document.addEventListener('keydown',e=>{
     if(host.querySelector('dialog[open]'))return;
-    if(e.key==='Escape')leave();
+    if(e.key==='Escape'){
+      if(host.classList.contains('focus'))focusMode(false);
+      else $('#exit').click();
+      return
+    }
     if(e.target===picker)return;
     if(e.key==='ArrowRight')next.click();
     if(e.key==='ArrowLeft')prev.click()
   },{signal});
   window.addEventListener('popstate',leave,{signal});
-  if(mode==='epub')await spread(x.position?.cfi);
+  if(mode==='epub')await spread(x.position?.cfi,x.position?.offset);
   else await display(unit,preview?0:x.position?.offset||0)
 }
