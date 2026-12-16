@@ -97,7 +97,7 @@
 
 家庭密码和 Google 登录由书影统一处理。原网址仅重定向到书影，不处理密码、Google 回调或旧书库密钥。家庭书库通过本机受限套接字对书影开放。网页和 iPhone 使用 `/cinema/reading/api/v1` 下的同源接口。影视首页不取书库数据。`GET /continue` 可获取一条可续读记录。阅读页用 `GET /library` 获取列表，用 `GET /works/{id}/read`、`/image` 或 `/file` 获取内容。更新进度时，`POST /works/{id}/state` 携带当前版本 `rev`。遇到冲突会收到 409。写请求由入口核对同源和 `X-Reading`。
 
-公开文章的配图只在采集或补图时从发布者及其指定的图片域名获取。按相邻段落与已保存原文核对，过滤推广和不安全格式。独立缓存 `article-pictures.sqlite3` 的 JPEG 内容总量上限为 192 MiB，每篇最多 32 张、8 MiB。补图命令为 `python -B -m reading.illustrations --limit 12 --seconds 90`。缓存缺失或原文发生变化时仍可读文字。正文接口的 `figures[].at` 按原文 Unicode 码点定位，图片地址为同作品的 `/image?figure=<id>`。阅读器不请求外站，不改原文及译文摘要，也不触发模型调用。
+公开文章的配图只在采集或补图时从发布者及其指定的图片域名获取。按相邻段落与已保存原文核对，过滤推广和不安全格式。独立缓存 `article-pictures.sqlite3` 的 JPEG 内容总量上限为 192 MiB，每篇最多 32 张、8 MiB。补图命令为 `python -B -m reading.illustrations --limit 12 --seconds 90`。如需对某个来源重新核验，可追加 `--recheck-source` 和公开来源名。少数派和豆瓣的图片站会校验引用来源，只提供原公开出版网站的域名，不带路径、查询词、用户信息和家庭服务地址。缓存缺失或原文发生变化时仍可读文字。正文接口的 `figures[].at` 按原文 Unicode 码点定位，图片地址为同作品的 `/image?figure=<id>`。阅读器不请求外站，不改原文及译文摘要，也不触发模型调用。
 
 `POST /works/{id}/state` 接受 `rev` 和 `action`，取值为 `finish`、`undo`、`restart` 或 `unread`。离线端可将 `position`、`finished` 与 `rev` 一起提交，一次更新全部阅读状态。两个终端的提交竞争同一版本，较旧的一方需重新核对。
 

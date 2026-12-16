@@ -44,7 +44,8 @@ def test_backfill_only_fetches_allowed_images_and_serves_same_origin(instance,mo
     path='/api/v1/works/'+key
     initial=client.get(path+'/read').json()
     visited=[]
-    def get(url,hosts):
+    def get(url,hosts,**kwargs):
+        assert kwargs==({'publisher':'sspai.com'} if 'cdnfile.' in url else {})
         visited.append(url)
         assert url.split('/')[2] in hosts
         return {story['url']:raw, 'https://cdnfile.sspai.com/one.jpg':picture(),
@@ -90,7 +91,7 @@ def test_backfill_skips_drift_and_isolates_private_books(instance,monkeypatch):
 
 def test_bad_images_do_not_poison_text_or_cache(instance,monkeypatch):
     story,raw=public_story()
-    def fetch(url,hosts):
+    def fetch(url,hosts,**kwargs):
         if url==story['url']:return raw
         if url.endswith('.jpg'):return b'<svg onload="alert(1)">'
         raise requests.Timeout()
@@ -104,11 +105,55 @@ def test_bad_images_do_not_poison_text_or_cache(instance,monkeypatch):
 def test_eviction_only_touches_the_bounded_illustration_cache(instance,monkeypatch):
     a,raw=public_story()
     b,_=public_story('else')
-    monkeypatch.setattr(sources,'fetch',lambda url,hosts:raw if url in (a['url'],b['url']) else picture())
+    monkeypatch.setattr(sources,'fetch',lambda url,hosts,**kwargs:raw if url in (a['url'],b['url']) else picture())
     monkeypatch.setattr(art,'MAX_CACHE',len(art.raster(picture())[2])*2)
     assert art.refresh()['articles']==1
     assert len(art.lookup(a))+len(art.lookup(b))==2
     assert store.one(a['id'])['body']==store.one(b['id'])['body']
+
+
+def test_publisher_body_excludes_end_cards_but_keeps_figures_and_gallery(instance):
+    story,_=public_story()
+    paragraphs=['<p>'+s+'</p>' for s in story['body'].split('\n\n')]
+    html=('<main><article class="category-social-history"><div class="entry-content">'+paragraphs[0]+
+          '<figure><a href="/citation"><img src="/photo.jpg"></a></figure>'
+          '<div class="slide__inner"><a href="/citation"><img data-lazy="/gallery.jpg"></a></div>'+
+          ''.join(paragraphs[1:])+'<article class="group/card"><img src="/next.jpg"></article>'
+          '<div class="after-episode"><figure><img src="/product.jpg"></figure></div>'
+          '</div></article><img src="/other.jpg"></main>')
+    entries=art.candidates(html.encode(),story,{'sspai.com'})
+    assert [u for u,*_ in entries]==['https://sspai.com/photo.jpg','https://sspai.com/gallery.jpg']
+    assert entries[0][1]==entries[1][1]==story['body'].index('1 街角')
+
+
+def test_image_subrequest_exposes_only_public_origin_and_respects_redirects(monkeypatch):
+    hosts={'sspai.com','cdnfile.sspai.com'}
+    replies=[]
+    def read(url,**fields):
+        replies.append((url,fields))
+        result=requests.Response()
+        result.status_code=302
+        result.headers['Location']='https://invalid.example.test/document'
+        result._content_consumed=True
+        return result
+    monkeypatch.setattr(sources.requests,'get',read)
+    with pytest.raises(ValueError):
+        sources.fetch('https://cdnfile.sspai.com/image',hosts,publisher='private.example.test')
+    with pytest.raises(ValueError):
+        sources.fetch('https://cdnfile.sspai.com/image',hosts,publisher='sspai.com')
+    assert len(replies)==1
+    assert replies[0][1]['headers']['Referer']=='https://sspai.com/'
+    assert set(replies[0][1]['headers'])=={'Referer','User-Agent'}
+
+
+def test_refresh_can_revisit_exactly_one_publication(instance,monkeypatch):
+    story,raw=public_story()
+    monkeypatch.setattr(sources,'fetch',lambda url,hosts,**kw:raw if url==story['url'] else picture())
+    assert art.refresh()['checked']==1
+    assert art.refresh()['checked']==0
+    assert art.refresh(recheck=['Aeon'])['checked']==0
+    assert art.refresh(recheck=['少数派'])['checked']==1
+    assert len(art.lookup(story))==2
 
 
 def test_finish_is_explicit_and_reversible_across_devices(instance):

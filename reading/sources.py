@@ -39,13 +39,20 @@ PUBLISHERS = {
 PUBLISHERS.update({k:{PAPER} for k in CHANNELS})
 
 
-def fetch(url, hosts, params=None):
+def fetch(url, hosts, params=None, *, publisher=None):
+    headers={'User-Agent':'FairingHomeReader/1.0 (personal reading; https://github.com/ruoyitalk/fairing)'}
+    if publisher is not None:
+        # Public CDN subrequests can require the referring publisher origin.
+        # Never include the article path, reader URL, cookies or query strings.
+        if publisher not in hosts or not any(publisher in names for names in PUBLISHERS.values()):
+            raise ValueError('Unapproved publisher')
+        headers['Referer']='https://'+publisher+'/'
     for _ in range(3):
         u=urlparse(url)
         if u.scheme!='https' or u.netloc not in hosts:
             raise ValueError('Unapproved host')
         with requests.get(url,params=params,timeout=(4,9),allow_redirects=False,stream=True,
-                          headers={'User-Agent':'FairingHomeReader/1.0 (personal reading; https://github.com/ruoyitalk/fairing)'}) as r:
+                          headers=headers) as r:
             if r.is_redirect:
                 url=urljoin(url,r.headers['Location'])
                 params=None

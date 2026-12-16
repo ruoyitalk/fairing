@@ -38,13 +38,13 @@ MAX_ARTICLE = 8 * 1024**2
 MAX_CACHE = 192 * 1024**2
 NOISE = re.compile(
     r'avatar|portrait__|headshot|author|comment|advert|social|sponsor|subscribe|newsletter|banner|'
-    r'promo|recommend|related|post-card|profile|tease|videos?-|user__card|share|footer|'
+    r'promo|recommend|related|post-card|profile|tease|videos?-|user__card|share|footer|after-episode|group/card|'
     r'二维码|扫码|公众号|^(?:logo|icon)$|(?:^|[-_\s])(?:ad|ads|sidebar|logo|icon|byline|card)(?:$|[-_\s/])',
     re.I)
 
 
 def image_url(node, link, hosts):
-    for attr in ('data-original', 'data-src', 'data-lazy-src', 'data-actualsrc', 'src'):
+    for attr in ('data-original', 'data-src', 'data-lazy-src', 'data-actualsrc', 'data-lazy', 'src'):
         val = node.get(attr, '').strip()
         if not val or len(val)>3000 or any(c in val for c in ('\\','\r','\n')):
             continue
@@ -62,13 +62,14 @@ def in_story(node, area):
     if NOISE.search(node.get('alt','')):
         return False
     figure = node.find_parent('figure')
+    slide = node.has_attr('data-lazy') and node.find_parent('div',class_='slide__inner')
     for p in (node, *node.parents):
         if p is area:
             break
         label = ' '.join([p.get('id',''), *p.get('class',[])])
         if p.name in ('aside','nav','header','footer','button') or p.has_attr('hidden') or NOISE.search(label):
             return False
-        if not figure and (p.name == 'a' or 'pencraft' in label):
+        if not figure and not slide and (p.name == 'a' or 'pencraft' in label):
             # Linked teasers and profile pictures in the footer are not article illustrations.
             href = p.get('href', '')
             if href and not re.search(r'\.(?:webp|jpe?g|png|gif|avif)(?:[?#]|$)', href, re.I):
@@ -104,11 +105,16 @@ def candidates(raw, row, hosts):
     indices={id(t):i for i,t in enumerate(tags)}
     seen=set()
     output=[]
+    # A topic on the outer article (e.g. social history) can match a
+    # sharing widget. Restrict image checks to the actual story body.
+    story=area.select_one('.entry-content') or area
     gap=0
     for node in area.find_all(True):
         if id(node) in indices:
             gap=indices[id(node)]+1
-        if node.name!='img' or not in_story(node,area):
+        if node.name!='img' or (story is not area and not any(p is story for p in node.parents)):
+            continue
+        if not in_story(node,story):
             continue
         before=same.get(gap-1) if gap else -1
         after=same.get(gap) if gap<len(new) else len(old)
@@ -216,7 +222,7 @@ def put(db, row, pictures, retry):
             total-=first[1]
 
 
-def refresh(limit=12, seconds=90):
+def refresh(limit=12, seconds=90, *, recheck=()):
     """A bounded pass for new articles; failures are independent of the regular index."""
     deadline=time.monotonic()+seconds
     stats=dict(checked=0,illustrated=0,empty=0,unmatched=0,retry=0)
@@ -233,11 +239,13 @@ def refresh(limit=12, seconds=90):
             for row in rows:
                 if stats['checked']>=limit or time.monotonic()>=deadline:
                     break
+                if recheck and row['source'] not in recheck:
+                    continue
                 publishers=sources.PUBLISHERS.get(row['source'])
                 if not publishers or store.uid(row['url'])!=row['id'] or urlsplit(row['url']).netloc not in publishers:
                     continue
                 old=db.execute('SELECT digest,again FROM checked WHERE work=?',(row['id'],)).fetchone()
-                if old and old[0]==store.uid(row['body']) and (not old[1] or old[1]>time.time()):
+                if not recheck and old and old[0]==store.uid(row['body']) and (not old[1] or old[1]>time.time()):
                     continue
                 stats['checked']+=1
                 hosts=publishers | CDN.get(row['source'],set())
@@ -256,7 +264,10 @@ def refresh(limit=12, seconds=90):
                     if time.monotonic()>=deadline:
                         return False
                     try:
-                        pic=raster(sources.fetch(url,hosts))
+                        options={}
+                        if row['source'] in ('少数派','豆瓣书评') and urlsplit(url).netloc not in publishers:
+                            options['publisher']=urlsplit(row['url']).netloc
+                        pic=raster(sources.fetch(url,hosts,**options))
                     except (ValueError,OSError,requests.RequestException,Image.DecompressionBombError):
                         return False
                     return (at,caption,alt,*pic) if pic else None
@@ -288,5 +299,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description='Fill the private public-article illustration cache')
     parser.add_argument('--limit',type=int,default=12)
     parser.add_argument('--seconds',type=int,default=90)
+    parser.add_argument('--recheck-source',action='append',choices=sorted(sources.PUBLISHERS),default=[])
     args=parser.parse_args()
-    print(json.dumps(refresh(limit=args.limit,seconds=args.seconds)))
+    print(json.dumps(refresh(limit=args.limit,seconds=args.seconds,recheck=args.recheck_source)))
