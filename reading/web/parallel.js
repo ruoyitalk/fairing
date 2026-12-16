@@ -1,4 +1,46 @@
 import {textParts} from './passage.js';
+import {base} from './routes.js';
+
+// The source positions count Unicode scalars. Preserve the original nodes,
+// translation requests and DOM UTF-16 offsets used by selection.
+export function illustrate(content,data,path){
+  if(!data.figures?.length)return;
+  const paragraphs=[...content.querySelectorAll('p[data-start]')];
+  let scalar=0,offset=0,cursor=0;
+  for(const item of data.figures){
+    if(!/^[a-f0-9]{32}$/.test(item.id)||!Number.isInteger(item.at)||item.at<scalar||
+       !(item.width>0&&item.height>0))continue;
+    while(scalar<item.at&&offset<data.text.length){
+      offset+=data.text.codePointAt(offset)>0xffff?2:1;
+      scalar++
+    }
+    if(scalar!==item.at)continue;
+    while(cursor<paragraphs.length&&Number(paragraphs[cursor].dataset.start)<offset)cursor++;
+    const figure=document.createElement('figure');
+    figure.className='story-image';
+    const img=document.createElement('img');
+    img.alt=item.alt||item.caption||'文章配图';
+    img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
+    img.width=item.width;img.height=item.height;
+    img.onerror=()=>{figure.hidden=true};
+    img.src=base+'/api/v1'+path+'/image?figure='+item.id;
+    figure.append(img);
+    if(item.caption){
+      const caption=document.createElement('figcaption');
+      caption.textContent=item.caption;figure.append(caption)
+    }
+    const next=paragraphs[cursor];
+    if(next){
+      next.before(figure);
+      const pair=next.closest('.pair');
+      if(pair){
+        // Move, never duplicate, the same figure when only Chinese is visible.
+        figure.sourceLine=next;
+        (pair.illustrations??=[]).push(figure)
+      }
+    }else content.append(figure)
+  }
+}
 
 // Offsets for the API count Unicode code points. DOM selections count UTF-16.
 // Prefer paragraphs and sentences, but never drop text from an oversized line.
@@ -119,9 +161,13 @@ export function prose(content,sc,data,unit,api,path,signal){
     const helper=content.closest('#reader')?.querySelector('#translate');
     if(helper)helper.hidden=mode==='zh';
     for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.view===mode));
-    for(const {en,zh} of sections){
+    for(const {block,en,zh} of sections){
       en.hidden=mode==='zh'&&Boolean(zh.textContent);
-      zh.hidden=mode==='en'||!zh.textContent
+      zh.hidden=mode==='en'||!zh.textContent;
+      for(const figure of block.illustrations||[]){
+        if(en.hidden)zh.before(figure);
+        else figure.sourceLine.before(figure)
+      }
     }
     if(anchor&&sc.scrollTop>0)sc.scrollTop+=anchor.block.getBoundingClientRect().top-top;
   }

@@ -91,7 +91,7 @@ def paper_entries(raw):
     return [(url,*val) for url,val in found.items()]
 
 
-def extract(raw, host):
+def extract(raw, host, *, layout=None):
     soup=BeautifulSoup(raw,'html.parser',from_encoding='utf-8')
     for node in soup.select('script,style,nav,form,aside,footer,iframe,button,noscript,.mw-editsection,.noprint,.references,.sidebar,.copyright,.licenseContainer'):
         node.decompose()
@@ -115,11 +115,15 @@ def extract(raw, host):
         text=clean(tag.get_text('',strip=False))
         if text and not re.match('^(责任编辑|校对[：:]|未经授权|本文来自|原标题|版权声明|特别声明|订阅我们|举报|赞赏|参考资料)',text):
             lines.append(text)
+            if layout is not None:
+                layout.append(tag)
     body='\n\n'.join(lines)
     if re.search('付费阅读|购买后阅读|订阅后阅读|登录后查看全文|解锁全文|订阅解锁|仅对会员|本文为付费|Subscribe to keep reading',body,re.I):
         return ''
     if len(lines)<4 or len(body)<(450 if host==WIKI else 850):
         return ''
+    if layout is not None:
+        layout.append(area)
     return body[:380000] if len(body)<=380000 else ''
 
 

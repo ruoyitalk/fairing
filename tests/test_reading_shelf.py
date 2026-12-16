@@ -53,7 +53,7 @@ def test_market_feedback_and_transfer_to_shelf(queue,monkeypatch):
     assert a.post(mark,json={'finished':True}).status_code==400
     assert a.post(mark,json={'feedback':'没兴趣'}).status_code==200
     data=a.get('/api/v1/library').json()
-    assert d['id'] not in {x['id'] for x in data['offers']}
+    assert data['offers'][-1]['id']==d['id'] and data['offers'][-1]['feedback']=='没兴趣'
     assert store.one(d['id'])['fmt']=='listing'
     assert a.post(mark,json={'feedback':'','favorite':True,'want':True}).status_code==200
     assert d['id'] in {x['id'] for x in a.get('/api/v1/library').json()['offers']}

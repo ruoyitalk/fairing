@@ -92,17 +92,17 @@ def test_startup_preserves_unexpected_files(instance):
                 public_app(path,origin)
 
 
-def test_continue_is_minimal_and_respects_private_archive(instance):
+def test_continue_keeps_deliberately_opened_archives_after_feedback(instance):
     from reading import store
     from tests.test_reading import browser
     client=browser(instance)
     key=next(x['id'] for x in store.catalogue() if x['fmt']=='epub')
     assert client.get('/api/v1/continue').json()=={'item':None}
     store.save(key,{'position':{'mode':'epub','unit':0,'offset':.5,'percent':50},'rev':0})
-    assert client.get('/api/v1/continue').json()=={'item':None}
+    assert client.get('/api/v1/continue').json()['item']['id']==key
     store.save(key,{'favorite':True})
     assert client.get('/api/v1/continue').json()=={'item':{'id':key,'title':'小城故事','percent':50}}
     store.save(key,{'feedback':'没兴趣'})
-    assert client.get('/api/v1/continue').json()=={'item':None}
+    assert client.get('/api/v1/continue').json()['item']['id']==key
     store.save(key,{'feedback':'', 'finished':True})
     assert client.get('/api/v1/continue').json()=={'item':None}

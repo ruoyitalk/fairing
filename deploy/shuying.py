@@ -211,7 +211,8 @@ def stage(ctx, previous, origin):
     ctx['runtime']['run']('run','--rm','--network','none','--memory','3g','--cpus','2',
                         '--name','shuying-check-'+ctx['TAG'],ctx['IMAGE'],'python','-B','-m','pytest',
                         '-p','no:cacheprovider','-q','--tb=short','tests/test_shuying.py','tests/test_shuying_deploy.py','tests/test_reading.py',
-                        'tests/test_market.py','tests/test_orders.py','tests/test_reading_shelf.py')
+                        'tests/test_market.py','tests/test_orders.py','tests/test_reading_shelf.py',
+                        'tests/test_article_pictures.py','tests/test_reading_guide.py','tests/test_weekly.py')
     trial(ctx, origin)
     marker(ctx).write_text(docker('image','inspect','--format','{{.Id}}',ctx['IMAGE']))
     print('Staged',ctx['REV'])

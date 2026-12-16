@@ -72,6 +72,33 @@ def listing(edition):
                 url=data['url'],title=data['title'],author=data['author'])
 
 
+def reading_action(key, action, revision):
+    """Complete, undo or restart with the same concurrency token as a page turn.
+
+    Finishing preserves the last real place for undo. Restarting moves to the
+    beginning. Neither operation changes the files, annotations or preferences.
+    """
+    from .bookmarks import place
+
+    if action not in ('finish','undo','restart','unread') or revision is None:
+        raise ValueError('Invalid reading action')
+    current=place(key)
+    if current['rev']!=revision:
+        return None
+    position=current['position']
+    if action=='undo' and not current['finished']:
+        raise ValueError('Not finished')
+    if action=='restart':
+        row=store.one(key)
+        mode='comic' if row['fmt']=='cbz' or (row['fmt']=='epub' and row['body']) else (
+            'pdf' if row['fmt']=='pdf' else 'text')
+        position=dict(mode=mode,unit=0,offset=0,percent=0,cfi='')
+    elif action=='unread':
+        position=None
+    # save() compares the revision again inside BEGIN IMMEDIATE.
+    return store.save(key,dict(finished=action=='finish',position=position,rev=revision))
+
+
 def mark(key,changes):
     # Viewing the catalogue never writes 82,000 book records into the library.
     try:
@@ -93,23 +120,6 @@ def mark(key,changes):
             if not c.execute('SELECT 1 FROM works WHERE id=?',(key,)).fetchone():
                 store.upsert(c,item)
         return store.save(key,changes)
-
-
-def rejected_editions():
-    with store.db() as c:
-        rows=c.execute("""SELECT w.id,w.url FROM works w JOIN state s ON s.work=w.id
-            WHERE w.active=1 AND w.kind!='article' AND w.source!='家庭藏书'
-            AND s.feedback IN ('没兴趣','太啰嗦','不喜欢文风')""").fetchall()
-        if not rows:
-            return ()
-        selection=c.execute("""SELECT selection FROM reading_requests
-            WHERE work IN (SELECT value FROM json_each(?)) AND status='ready'""",
-                            (json.dumps([r['id'] for r in rows]),)).fetchall()
-    ids={r['id'] for r in rows}
-    ids.update(json.loads(r[0])['id'] for r in selection)
-    ids.update(store.uid('pg:'+r['url'].rsplit('/',1)[-1]) for r in rows
-               if r['url'].startswith('https://www.gutenberg.org/ebooks/'))
-    return ids
 
 
 def public_choices(c,day):
@@ -146,8 +156,7 @@ def notice_candidates():
         rows=c.execute("""SELECT w.id,w.kind,w.title,w.author,w.fmt,w.source,w.url,w.units,s.feedback
                        FROM works w LEFT JOIN state s ON s.work=w.id
                        WHERE w.active=1 AND w.kind!='article' AND w.source!='家庭藏书'
-                       AND (w.fmt NOT IN ('listing','wanted') OR
-                            s.feedback IN ('没兴趣','太啰嗦','不喜欢文风'))""").fetchall()
+                       AND w.fmt NOT IN ('listing','wanted')""").fetchall()
     items=[]
     for row in rows:
         item=dict(row)
@@ -164,14 +173,8 @@ def match_notices(notices,items):
     if not notices:
         return
     readable={}
-    rejected=set()
     for row in items:
         if row['kind']=='article' or row.get('archive') or row['source']=='家庭藏书':
-            continue
-        if row.get('dismissed') or row.get('feedback') in ('没兴趣','太啰嗦','不喜欢文风'):
-            rejected.add(row['id'])
-            if row.get('url'):
-                rejected.add(row['url'])
             continue
         if row['fmt'] in ('listing','wanted'):
             continue
@@ -197,7 +200,7 @@ def match_notices(notices,items):
             for r in c.execute("""SELECT * FROM available_editions WHERE kind=? AND language='中文'
                                    AND (exact=? OR alias=?) ORDER BY rank,id""",(kind,title,title)):
                 version=catalogue.public(r)
-                if r['id'] in rejected or version['url'] in rejected or version['url'] in owned:
+                if version['url'] in owned:
                     continue
                 if author and version['author'] and catalogue.normalized(version['author'])!=author:
                     continue

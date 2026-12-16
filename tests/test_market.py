@@ -112,7 +112,7 @@ def test_notice_feedback_and_arrival_respect_archive(queue):
     key=target['id']
     save='/api/v1/works/'+key+'/state'
     assert a.post(save,json={'want':True,'feedback':'没兴趣'}).status_code==200
-    assert target not in a.post(SEARCH,json={'view':'isbn'}).json()['results']
+    assert target in a.post(SEARCH,json={'view':'isbn'}).json()['results']
     assert a.post(save,json={'feedback':''}).status_code==200
     entry=dict(kind='book',fmt='text',title=target['title'],author=target['author'],body='一篇文章')
     with store.db() as c:
@@ -180,7 +180,7 @@ def test_live_catalogue_not_limited_to_editorial_selection(queue):
     hits=[x for x in data['offers'] if x['title']=='巷口谜团']
     assert len(hits)==1 and hits[0]['topic']=='反转推理'
     a.post('/api/v1/works/'+hits[0]['id']+'/state',json={'feedback':'没兴趣'})
-    assert not any(x['title']=='巷口谜团' for x in a.get(LIBRARY).json()['offers'])
+    assert sum(x['title']=='巷口谜团' for x in a.get(LIBRARY).json()['offers'])==1
     assert a.post(SEARCH,json={'q':'巷口谜团'}).json()['results']
     assert not orders.active()
 
@@ -293,7 +293,7 @@ def test_edition_rejection_is_reversible_and_searchable(queue):
     client,(book,_)=queue
     path='/api/v1/works/'+book['id']+'/state'
     assert client.post(path,json={'feedback':'没兴趣'}).status_code==200
-    assert not client.post(SEARCH,json={'kind':'book'}).json()['results']
+    assert client.post(SEARCH,json={'kind':'book'}).json()['results'][0]['id']==book['id']
     assert client.post(SEARCH,json={'q':'三国演义'}).json()['results'][0]['id']==book['id']
     assert client.post(path,json={'feedback':''}).status_code==200
     assert client.post(SEARCH,json={'kind':'book'}).json()['results'][0]['id']==book['id']
@@ -390,7 +390,7 @@ def test_one_prolific_writer_does_not_dominate_the_front_page():
     def daily(day):
         rows=[x.copy() for x in candidates]
         ranking.recommend([dict(candidates[2],feedback='没兴趣')],f'2026-12-{day:02}',offers=rows)
-        assert all(x['id']!='2' for x in rows)
+        assert len(rows)==len(candidates) and next(i for i,x in enumerate(rows) if x['id']=='2')>=5
         return rows
     assert daily(1)==daily(1)
     heads=[daily(i)[0] for i in range(1,15)]

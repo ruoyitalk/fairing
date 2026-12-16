@@ -330,3 +330,12 @@ button.result-name{display:inline;text-align:left;min-height:32px;font-weight:60
   .book .imprint{bottom:8%;font-size:10px;-webkit-line-clamp:1}
   .book .type-cover{font-size:13px}
 }
+
+/* Format and download status belong to the item, not the progress tabs. */
+.shelf-tools{margin-bottom:24px}
+.shelf-tools .past{margin-inline-start:auto;font-size:14px}
+#prose .story-image{margin:1.2em auto 1.35em;max-width:100%;font-family:system-ui,sans-serif}
+.story-image img{display:block;max-width:100%;height:auto;margin:auto;object-fit:contain}
+.story-image figcaption{color:var(--soft);font-size:14px;line-height:1.6;margin-top:9px;overflow-wrap:anywhere}
+#reader button.finish-book{display:block;margin:22px auto 38px;min-height:44px;min-width:104px;font:500 15px system-ui,sans-serif}
+#reader .reader-votes button.finish-book{margin:0 6px 0 0}

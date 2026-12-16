@@ -22,7 +22,7 @@ test('notice action, shelf and home reflect the real availability',()=>{
   assert.equal(noticeAction(item,null,[]).op,'watch');
   assert.equal(noticeAction(item,saved,[]).text,'取消提醒');
   assert.deepEqual(shelfRows([saved]).get('想读'),[saved]);
-  assert.deepEqual(shelfRows([saved]).get('全部'),[]);
+  assert.deepEqual(shelfRows([saved]).get('未读'),[]);
   assert.deepEqual(frontPage([],[],0,4,[saved]).books,[]);
   assert.deepEqual(arrivalList([saved],[]),[]);
   saved.shorts=[{id:'short',readable:true}];
@@ -38,8 +38,8 @@ test('notice action, shelf and home reflect the real availability',()=>{
   saved.readable='w1';
   assert.equal(noticeAction(item,saved,[]).op,'read');
   assert.deepEqual(arrivalList([saved,{id:'w1',position:{percent:0}}],[]),[]);
-  saved.dismissed=true;
-  assert.deepEqual(arrivalList([saved],[]),[])
+  saved.feedback='没兴趣';
+  assert.deepEqual(arrivalList([saved],[]),[saved])
 });
 
 test('borrowing figures, announcement date and accession date cannot be confused',()=>{

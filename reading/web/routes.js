@@ -70,29 +70,30 @@ function spread(rows,credit){
   return first.concat(others)
 }
 export function shelfRows(items){
-  const available=items.filter(x=>!x.dismissed&&(!x.archive||x.favorite));
   const recent=(a,b)=>(b.touched||0)-(a.touched||0);
-  const owned=available.filter(x=>x.ready&&x.kind!=='article').sort(recent);
+  const real=items.filter(x=>x.archive!=='验收样例');
+  const copies=real.filter(x=>x.ready).sort(recent);
   return new Map([
-    ['全部',owned],
-    ['在读',available.filter(x=>x.ready&&x.position&&x.position.percent<100&&!x.finished).sort(recent)],
-    ['未读',owned.filter(x=>!x.position&&!x.finished)],
-    ['想读',available.filter(x=>x.want)],['收藏',available.filter(x=>x.favorite)],
-    ['读完',available.filter(x=>x.finished)],['书籍',owned.filter(x=>x.kind==='book')],
-    ['漫画',owned.filter(x=>x.kind==='comic')],['不感兴趣',items.filter(x=>x.dismissed)],
-    ['旧资料',items.filter(x=>x.archive&&x.archive!=='验收样例')]
+    ['在读',copies.filter(x=>x.position&&!x.finished)],
+    ['未读',copies.filter(x=>!x.position&&!x.finished&&
+      ((!x.archive&&x.kind!=='article')||x.favorite||x.want||x.touched>0))],
+    ['读完',copies.filter(x=>x.finished)],
+    ['想读',real.filter(x=>x.want)],['收藏',real.filter(x=>x.favorite)],
+    ['旧资料',real.filter(x=>x.archive)]
   ])
 }
 
 export function frontPage(picks,ranked,round=0,size=4,offers=[],day=''){
   const seen=new Set();
   const owned=[...picks,...ranked].filter(a=>a?.suggestible&&!a.archive);
-  const shelf=[...new Set(owned.filter(a=>a.kind!=='article'&&!a.position&&!a.finished&&!a.dismissed))];
-  const available=offers.filter(a=>a.edition&&!a.ready&&!a.dismissed&&!a.archive);
+  const shelf=[...new Set(owned.filter(a=>a.kind!=='article'&&!a.position&&!a.finished))];
+  const available=offers.filter(a=>a.edition&&!a.ready&&!a.archive);
   const mix=[];
   const serial=Math.floor(Date.parse(day)/86400000)||0;
   const localFirst=serial%(shelf.length===1?7:3)===0||!available.length;
   if(shelf.length)shelf.push(...shelf.splice(0,serial%shelf.length));
+  const lower=x=>Number(x.dismissed||['没兴趣','太啰嗦','不喜欢文风'].includes(x.feedback));
+  shelf.sort((a,b)=>lower(a)-lower(b));
   // When the only unread local book and the leading download share an
   // author, the author spread would otherwise hide the readable copy.
   if(!localFirst&&shelf[0]?.author&&available[0]?.author===shelf[0].author){
@@ -108,14 +109,16 @@ export function frontPage(picks,ranked,round=0,size=4,offers=[],day=''){
     if(shelf[i])pair.splice(localFirst?0:1,0,shelf[i]);
     mix.push(...pair)
   }
-  const pool=[...mix,...owned.filter(a=>a.kind==='article')].filter(a=>{
-    if(a.archive||a.dismissed||a.position||a.finished)return false;
+  const pool=[...mix,...owned.filter(a=>a.kind==='article')].sort((a,b)=>lower(a)-lower(b)).filter(a=>{
+    if(a.archive||a.position||a.finished)return false;
     const key=a.kind+':'+displayTitle(a).normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
     if(seen.has(key))return false;
     seen.add(key);return true
   });
-  const books=spread(pool.filter(a=>a.kind!=='article'),a=>a.author);
-  const articles=spread(pool.filter(a=>a.kind==='article'),a=>a.source);
+  // Preserve the server's preference order after interleaving new titles
+  // and owned copies; a direct negative rating can still be found in both.
+  const books=spread(pool.filter(a=>a.kind!=='article'),a=>a.author).sort((a,b)=>lower(a)-lower(b));
+  const articles=spread(pool.filter(a=>a.kind==='article'),a=>a.source).sort((a,b)=>lower(a)-lower(b));
   const offset=round*size%Math.max(1,books.length);
   return {books:books.concat(books).slice(offset,offset+Math.min(size,books.length)),
     canRotate:books.length>size,articles:articles.slice(0,5)}

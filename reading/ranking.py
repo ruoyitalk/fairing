@@ -118,16 +118,14 @@ def _daily_author(eligible,relevance,date):
     return (list(leads)[cursor%len(leads)] if leads else ''),best-2.5
 
 
-def _rank_offers(offers,date,rejected,pref,credit,rank,jitter):
+def _rank_offers(offers,date,pref,credit,rank,jitter):
     # Book suggestions can include downloads, independently from the ready-only feed.
     eligible=[]
     for d in offers:
         features(d)
-        same_title=any((d['kind'],normalized(t)) in rejected
-                       for t in (d['title'],d.get('shortTitle','')) if t)
-        d['dismissed']=d.get('feedback') in NEGATIVE or same_title
+        d['dismissed']=False
         d['suggestible']=False
-        if not d['dismissed'] and not d['filtered'] and not d.get('archive'):
+        if not d['filtered'] and not d.get('archive'):
             eligible.append(d)
     # Daily variation is deterministic across devices. A short, readable
     # sample matters more than whether someone added an editorial blurb.
@@ -181,19 +179,19 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
     date=date or today()
     pref,styles,credit=Counter(),Counter(),Counter()
     explicit=[]
-    rejected=set()
+    downranked_titles=set()
     for d in items:
         features(d)
+        d['dismissed']=False
         if d.get('archive'):
-            d['dismissed']=d.get('feedback') in NEGATIVE
             d['suggestible']=False
             continue
         kind=d['kind']
         v=d.get('feedback')
         if v in NEGATIVE:
-            rejected.add((kind,normalized(d['title'])))
+            downranked_titles.add((kind,normalized(d['title'])))
             if d.get('shortTitle'):
-                rejected.add((kind,normalized(d['shortTitle'])))
+                downranked_titles.add((kind,normalized(d['shortTitle'])))
         if v=='没兴趣':
             strength=-4
         elif v in ('喜欢','收获'):
@@ -213,6 +211,7 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
             styles[kind,d['style']]+=1 if v=='喜欢' else -3
     def jitter(d):
         return int(hashlib.sha256((date+d['id']).encode()).hexdigest()[:6],16)/16777216
+    old_dislikes={url for url,_,v in history if v<0}
     def rank(d,*,vary=True):
         kind=d['kind']
         base={'群像人生':6,'反转推理':5,'人物纪实':5,'商业兴衰':3,'历史社会':4,
@@ -236,19 +235,21 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
             base-=1
         if d.get('feedback') in ('收获','喜欢') or d.get('favorite'):
             base+=2
+        # A preference is a weight. It never revokes a readable work, a
+        # catalogue match, an arrival notification or the saved place.
+        if d.get('feedback') in NEGATIVE:
+            base-=9
+        elif not (d.get('favorite') or d.get('feedback') in ('喜欢','收获')):
+            if any((kind,normalized(t)) in downranked_titles for t in (d['title'],d.get('shortTitle')) if t):
+                base-=3
+            if kind=='article' and d.get('url') in old_dislikes:
+                base-=2
         return base+(jitter(d)*.65 if vary else 0)
-    old_dislikes={url for url,_,v in history if v<0}
     for d in items:
-        if d.get('archive'):
-            continue
-        restore=d.get('feedback') in ('喜欢','收获') or d.get('favorite')
-        d['dismissed']=d.get('feedback') in NEGATIVE or (not restore and (
-            (d['kind'],normalized(d['title'])) in rejected or
-            (d['kind']=='article' and d.get('url') in old_dislikes)))
-        d['suggestible']=bool(d['ready'] and not (d.get('position') or d.get('finished'))
-                              and not d['dismissed'] and not d['filtered'])
+        if not d.get('archive'):
+            d['suggestible']=bool(d['ready'] and not (d.get('position') or d.get('finished') or d['filtered']))
     if offers is not None:
-        _rank_offers(offers,date,rejected,pref,credit,rank,jitter)
+        _rank_offers(offers,date,pref,credit,rank,jitter)
     pool=[d for d in items if d['suggestible']]
     scores={d['id']:rank(d) for d in pool}
     pool.sort(key=lambda d:scores[d['id']],reverse=True)
@@ -267,6 +268,11 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
         pool[index]=current
     if reading_order is not None:
         reading_order.extend(x['id'] for x in pool)
+    # A diversity slot should not promote a very low score ahead of
+    # stronger alternatives. Keep the full reading order accessible.
+    if len(pool)>5:
+        floor=sorted(scores.values(), reverse=True)[4]
+        pool=[x for x in pool if scores[x['id']]>=min(floor,0)]
     chosen=[]
     def choose(candidates,reason):
         for d in candidates:

@@ -101,10 +101,10 @@ test('an empty shelf offers a way into reading without counting articles, offers
   const $=environment(t);
   history.replaceState(null,'',base+'/shelf');
   const items=[
-    {...book,id:'c'.repeat(32),archive:'旧资料'},
+    {...book,id:'c'.repeat(32),archive:'旧资料',position:null},
     {...book,id:'d'.repeat(32),archive:'验收样例'},
-    {...book,id:'e'.repeat(32),dismissed:true},
-    {...book,id:'f'.repeat(32),kind:'article',title:'海上的信',source:'报纸',fmt:'text'}
+    {...book,id:'e'.repeat(32),finished:true,feedback:'没兴趣'},
+    {...book,id:'f'.repeat(32),kind:'article',title:'海上的信',source:'报纸',fmt:'text',position:null}
   ];
   globalThis.fetch=async url=>{
     if(url.endsWith('/requests'))return Response.json({requests:[]});
@@ -117,12 +117,13 @@ test('an empty shelf offers a way into reading without counting articles, offers
   assert.equal($('.start-shelf').pathname,base+'/search');
   assert.equal($('.book-open'),null);
   assert.doesNotMatch($('#app').textContent,/可下载样书|海上的信|小街/);
-  const links=[...document.querySelectorAll('.shelf-link')];
-  assert.deepEqual(links.map(a=>a.innerText||a.textContent).map(s=>s.split(' 项')[0]),['在读1','旧资料1','不感兴趣1']);
-  links[1].click();
+  const links=[...document.querySelectorAll('.shelf-tools a')];
+  assert.deepEqual(links.map(a=>a.textContent),['在读','未读','读完记录']);
+  assert.equal($('.shelf-tools select'),null);
+  links[2].click();
   await until(()=>$('.book-open'));
   assert.equal(document.querySelectorAll('.book-open').length,1);
-  assert.equal($('.book-open').dataset.id,'c'.repeat(32))
+  assert.equal($('.book-open').dataset.id,'e'.repeat(32))
 });
 test('previews never modify progress, bookmarks or the original chapter',async t=>{
   const $=environment(t);
@@ -136,4 +137,78 @@ test('previews never modify progress, bookmarks or the original chapter',async t
   $('#exit').click();
   await until(()=>$('#reader').hidden);
   assert.deepEqual(calls,[work+'/read?unit=0',work+'/read?unit=1'])
+});
+
+test('full article keeps local images in position, then finish, undo and reread are explicit',async t=>{
+  const $=environment(t);
+  let rev=4,finished=false,place={...position,unit:0,percent:100,offset:1};
+  const calls=[];
+  const article={...book,kind:'article',title:'一条河',source:'报纸',fmt:'text',units:1,feedback:'没兴趣',added:1,day:'2026-12-16'};
+  const paragraph='绕过那棵树 🌿，前面就是老桥了。';
+  const body=paragraph+'\n\n河对岸的渔船靠岸。';
+  globalThis.fetch=async(url,opts={})=>{
+    const route=url.slice((base+'/api/v1').length);
+    calls.push(route);
+    if(route==='/requests')return Response.json({requests:[]});
+    if(route==='/library')return Response.json({items:[{...article,position:place,rev,finished}],offers:[],picks:[],sources:[]});
+    if(route===work+'/place')return Response.json({rev,finished,position:place,bookmarks:[]});
+    if(route.startsWith(work+'/read?'))return Response.json({text:body,toc:[article.title],figures:[
+      {id:'b'.repeat(32),at:Array.from(paragraph).length+2,caption:'<桥边>',alt:'一艘船',width:720,height:360},
+      {id:'/absolute?url=https://elsewhere.invalid',at:7}
+    ]});
+    if(route===work+'/state'){
+      const data=JSON.parse(opts.body);
+      assert.equal(data.rev,rev);
+      if(data.position)place=data.position;
+      if(data.action==='finish')finished=true;
+      if(data.action==='undo')finished=false;
+      if(data.action==='restart'){finished=false;place=null}
+      return Response.json({rev:++rev})
+    }
+    throw Error('unexpected '+route)
+  };
+  await import('../reading/web/home.js?article');
+  await until(()=>$('.headline'));
+  $('.headline').click();
+  await until(()=>$('.story-image img'));
+  assert.equal(document.querySelectorAll('figure').length,1);
+  const figure=$('.story-image');
+  assert.equal(figure.previousElementSibling.textContent,paragraph);
+  assert.equal(figure.nextElementSibling.textContent,'河对岸的渔船靠岸。');
+  assert.equal(Number(figure.nextElementSibling.dataset.start),paragraph.length+2);
+  assert.equal(figure.querySelector('figcaption').textContent,'<桥边>');
+  assert.equal(figure.querySelector('img').getAttribute('src'),base+'/api/v1'+work+'/image?figure='+'b'.repeat(32));
+  assert.equal(finished,false);
+  $('.finish-book').click();
+  await until(()=>$('#reader').hidden&&$('#toast button'));
+  assert.equal(finished,true);
+  assert.equal($('.headline'),null);
+  $('#toast button').click();
+  await until(()=>!finished&&$('.headline'));
+  assert.equal(place.percent,100);
+  $('.headline').click();
+  await until(()=>$('.finish-book'));
+  $('.finish-book').click();
+  await until(()=>$('#reader').hidden&&finished);
+  $('.past').click();
+  await until(()=>$('.headline'));
+  $('.headline').click();
+  await until(()=>$('#panel').open);
+  assert.equal(finished,true);
+  const last=rev;
+  $('#panel [data-do=review]').click();
+  await until(()=>$('.story-image'));
+  assert.equal($('.finish-book'),null);
+  $('#exit').click();
+  await until(()=>$('#reader').hidden&&$('.headline'));
+  assert.equal(finished,true);
+  assert.equal(rev,last);
+  $('.headline').click();
+  await until(()=>$('#panel').open);
+  $('#panel [data-do=read]').click();
+  await until(()=>$('.story-image')&&!finished);
+  $('#exit').click();
+  await until(()=>$('#reader').hidden);
+  assert.equal(place?.percent,0);
+  assert(!calls.some(p=>/translation|summary|acquire/.test(p)));
 });

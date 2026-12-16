@@ -7,13 +7,20 @@ test('default shelf and home distinguish a real copy from a listing and archive'
   const ready={id:'a',title:'本地',ready:true,suggestible:true,kind:'book'};
   const old={...ready,id:'b',title:'旧书',archive:'旧资料',position:{percent:14}};
   const wanted={id:'c',title:'Little Women',shortTitle:'小妇人',ready:false,edition:true,kind:'book',want:true};
-  const hidden={...ready,title:'不会出现',id:'d',dismissed:true};
+  const hidden={...ready,title:'不常推荐',id:'d',feedback:'没兴趣'};
   const tabs=shelfRows([old,ready,wanted,hidden]);
-  assert.deepEqual(tabs.get('全部'),[ready]);
+  assert.deepEqual(tabs.get('未读'),[ready,hidden]);
   assert.deepEqual(tabs.get('想读'),[wanted]);
   assert.deepEqual(tabs.get('旧资料'),[old]);
-  assert.deepEqual(tabs.get('不感兴趣'),[hidden]);
-  assert.deepEqual(tabs.get('在读'),[]);
+  assert.equal(tabs.has('不感兴趣'),false);
+  const reset={...old,kind:'article',position:null,touched:1};
+  assert.deepEqual(shelfRows([reset]).get('未读'),[reset]);
+  assert.deepEqual(tabs.get('在读'),[old]);
+  const last={...ready,kind:'comic',position:{percent:100}};
+  assert.deepEqual(shelfRows([last]).get('在读'),[last]);
+  last.finished=true;
+  assert.deepEqual(shelfRows([last]).get('在读'),[]);
+  assert.deepEqual(shelfRows([last]).get('读完'),[last]);
   assert.deepEqual(frontPage([old],[ready],0,4,[wanted,hidden]).books,[ready,wanted]);
   assert.equal(displayTitle(wanted),'小妇人')
 });

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 from typing import Literal
@@ -18,7 +19,8 @@ from pydantic import BaseModel, Field
 from . import bookmarks, store, sources, orders, catalogue, translation, shelf, market, guide
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
-from .ranking import NEGATIVE, features, recommend, local_history
+from .ranking import recommend, local_history
+from . import illustrations
 from .weekly import edition, takeaway
 
 PUBLIC = Path(__file__).parent/'web'
@@ -49,13 +51,11 @@ def continue_reading():
                            ORDER BY s.touched DESC, w.id""")
         for row in rows:
             item=dict(row)
-            if item['feedback'] in NEGATIVE or (shelf.archive_label(item) and not item['favorite']):
-                continue
-            if features(item)['filtered']:
+            if shelf.archive_label(item)=='验收样例':
                 continue
             try:
                 percent=json.loads(item['position'])['percent']
-                if 0 <= percent < 100:
+                if 0 <= percent <= 100:
                     return {'item':{'id':item['id'],'title':item['title'],'percent':round(percent)}}
             except (ValueError, TypeError, KeyError):
                 continue
@@ -69,7 +69,7 @@ def library():
     order=[]
     offers=shelf.prepare(items)
     selected=recommend(items, day, reading_order=order, history=local_history(),offers=offers)
-    shelf.match_notices([x for x in items if x.get('notice') and x['want'] and not x['dismissed']],items)
+    shelf.match_notices([x for x in items if x.get('notice') and x['want']],items)
     with store.db() as c:
         feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
     for item in items:
@@ -104,13 +104,11 @@ def catalogue_search(query:CatalogueQuery):
     # publisher or reported by a library is not a download provider.
     if (query.view in market.PROVIDERS or query.view=='mainland') and not query.exact:
         items=shelf.notice_candidates()
-        skip=[r['id'] for r in items if r['feedback'] in ('没兴趣','太啰嗦','不喜欢文风')]
-        rows=market.find(query.q,query.view,query.kind,query.offset,19,query.category,skip)
+        rows=market.find(query.q,query.view,query.kind,query.offset,19,query.category)
         shelf.match_notices(rows,items)
         return {'results':rows[:18],'more':len(rows)>18,'counts':catalogue.stats()}
-    skip=() if query.q or query.exact else shelf.rejected_editions()
     editions=catalogue.find(query.q,query.kind,query.origin,query.offset,limit=19,
-                            exact=query.exact,language=query.language,recent=query.view=='recent',exclude=skip)
+                            exact=query.exact,language=query.language,recent=query.view=='recent')
     result={'results':[catalogue.public(row) for row in editions[:18]],
             'more':len(editions)>18,'counts':catalogue.stats()}
     if query.q and not (query.offset or query.view or query.exact or query.origin or query.language):
@@ -198,6 +196,7 @@ def bookmark(key:str,change:BookmarkChange):
 
 
 class Mark(BaseModel):
+    action:Literal['finish','undo','restart','unread']|None=None
     favorite:bool|None=None
     want:bool|None=None
     finished:bool|None=None
@@ -208,7 +207,33 @@ class Mark(BaseModel):
 @api.post('/works/{key}/state')
 def state(key:str,mark:Mark):
     try:
-        rev=shelf.mark(key,mark.model_dump(exclude_none=True))
+        fields=mark.model_dump(exclude_none=True)
+        if mark.action is not None:
+            if set(fields)!={'action','rev'}:
+                raise ValueError()
+            rev=shelf.reading_action(key,mark.action,mark.rev)
+        elif mark.finished is not None and 'position' in mark.model_fields_set:
+            # A phone can finish (or restart) after turning pages offline.
+            # Acknowledge the whole local state in one revision, including
+            # an explicit null position when it was moved back to unread.
+            if mark.model_fields_set!={'position','finished','rev'} or mark.rev is None:
+                raise ValueError()
+            current=bookmarks.place(key)
+            rev=None if current['rev']!=mark.rev else store.save(key,{
+                'position':fields.get('position'),'finished':mark.finished,'rev':mark.rev})
+        elif mark.finished is not None and set(fields)<={'finished','rev'}:
+            # Older installed builds submit a bare Boolean.
+            current=bookmarks.place(key)
+            if mark.rev is not None and mark.rev!=current['rev']:
+                rev=None
+            elif current['finished']==mark.finished:
+                rev=current['rev']
+            else:
+                rev=shelf.reading_action(key,'finish' if mark.finished else 'undo',current['rev'])
+        elif mark.finished is not None:
+            raise ValueError()
+        else:
+            rev=shelf.mark(key,fields)
     except (KeyError,ValueError):
         raise HTTPException(400,'内容不存在或记录无效')
     if rev is None:
@@ -236,6 +261,8 @@ def text_unit(row,unit):
 def read(key:str,unit:int=0):
     row=work(key)
     content=text_unit(row,unit)
+    if row['kind']=='article':
+        content['figures']=illustrations.lookup(row)
     if translation.public_text(row):
         content['publicRevision']=translation.digest(content['text'])
         if row['fmt']=='epub':
@@ -257,8 +284,15 @@ def summarize_article(key:str,request:translation.Revision):
     return translation.summarize(work(key),request)
 
 @api.get('/works/{key}/image')
-def image(key:str,page:int|None=None):
+def image(key:str,page:int|None=None,figure:str|None=None):
     row=work(key)
+    if figure is not None:
+        if page is not None or not re.fullmatch('[0-9a-f]{32}',figure):
+            raise HTTPException(404)
+        data=illustrations.lookup(row,figure)
+        if not data:
+            raise HTTPException(404)
+        return Response(data,media_type='image/jpeg',headers={'X-Content-Type-Options':'nosniff'})
     pages=json.loads(row['body']) if row['fmt']=='epub' and row['body'] else None
     if (page is None and not row['cover']) or (page is not None and
             ((row['fmt']!='cbz' and not pages) or not 0<=page<row['units'])):
@@ -310,8 +344,7 @@ def want(query:Wish):
     with store.db() as c:
         store.upsert(c,dict(id=ident,title=title,kind=query.kind,fmt='wanted',source='我的书单'))
         c.execute("""INSERT INTO state(work,want) VALUES(?,1) ON CONFLICT(work) DO UPDATE
-                     SET want=1,feedback=CASE WHEN feedback IN ('没兴趣','太啰嗦','不喜欢文风')
-                     THEN '' ELSE feedback END""",(ident,))
+                     SET want=1""",(ident,))
     return {'id':ident}
 
 @api.post('/import')

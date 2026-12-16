@@ -20,6 +20,11 @@ def run():
     sources.seed()
     if not args.index_only:
         counts['new_articles']=sources.sync()
+        from . import illustrations
+        try:
+            counts['illustrations']=illustrations.refresh()
+        except (OSError,sqlite3.Error,ValueError) as exc:
+            counts['illustrations']={'skipped':type(exc).__name__}
         catalogue.refresh()
         counts['public_catalogue']=catalogue.stats()
     with store.db() as c:

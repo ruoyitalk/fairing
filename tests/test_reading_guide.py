@@ -57,7 +57,7 @@ def test_negative_feedback_changes_related_rank_and_can_be_reversed():
     assert order()[0]=='3'
     a['feedback']='没兴趣'
     rows.append(story(4,'小村庄的故事！'))
-    assert '4' not in order()
+    assert order()==['3','2','4']
 
 
 def test_history_uses_latest_explicit_labels_and_never_calls_a_model(monkeypatch,tmp_path):
@@ -71,7 +71,7 @@ def test_history_uses_latest_explicit_labels_and_never_calls_a_model(monkeypatch
     old=local_history()
     assert len(old)==1 and old[0][2]==-1
     rows=[story(1,'故事一',url='a'),story(2,'故事二',url='b')]
-    assert recommend(rows,history=old)==['2']
+    assert recommend(rows,history=old)==['2','1']
     rows[0]['feedback']='喜欢'
     assert '1' in recommend(rows,history=old)
 

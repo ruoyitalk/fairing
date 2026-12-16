@@ -1,6 +1,6 @@
 import {base} from './routes.js';
 import {enableTranslation,articleGuide} from './passage.js';
-import {displayToc,prose,readingPercent,titlePage} from './parallel.js';
+import {displayToc,prose,readingPercent,titlePage,illustrate} from './parallel.js';
 import {readingPlaces} from './places.js';
 const $=s=>document.querySelector(s);
 const clamp=n=>Math.min(1,Math.max(0,n));
@@ -57,13 +57,36 @@ export async function openReader(x,preview,api,warn,after) {
   function showProgress(val){
     $('#meter').style.width=val+'%';restore.textContent=$('#percent').textContent=preview?'试读':(Math.round(val)+'%')
   }
+  let completed=null,finishing=false,confirmation=null,endOfBook=false;
+  async function finish(){
+    if(preview||x.review||!loaded||finishing||leaving||completed)return;
+    finishing=true;
+    try{
+      await flush();
+      if(blocked||pending||!active||leaving){
+        if(active)warn('当前位置还没同步，请先核对进度。');
+        return
+      }
+      confirmation=api(path+'/state',{action:'finish',rev});
+      completed=await confirmation;
+      if(!leaving)$('#exit').click()
+    }catch(e){
+      warn(e.status===409?'另一台设备更新了进度，请重新打开核对。':'没有标记读完，请稍后再试。')
+    }finally{finishing=false}
+  }
+  function finishButton(){
+    const button=document.createElement('button');
+    button.className='finish-book';button.type='button';button.textContent='我读完了';
+    button.onclick=finish;return button
+  }
   function update(offset,cfi=''){
-    if(!active||!loaded)return;
+    if(!active||!loaded||finishing||completed||leaving)return;
     const percent=readingPercent(unit,offset,total,mode==='text'||mode==='epub'?firstText:0);
     showProgress(percent);
     if(preview)return;
     const position={mode,unit,offset,percent,cfi};
     places.setPosition(position);
+    if(x.review){current=position;return}
     if(current&&current.mode===mode&&current.unit===unit&&Math.abs(current.offset-offset)<0.00001&&(current.cfi||'')===cfi)return;
     current=position;
     if(blocked)return;
@@ -125,6 +148,7 @@ export async function openReader(x,preview,api,warn,after) {
           if(summary)content.append(summary)
         }
         prose(content,sc,simple?{toc,text:data.simplified}:data,unit,api,path,chapter.signal);
+        if(x.kind==='article')illustrate(content,data,path);
         if(!content.querySelector('p[data-start]')){
           const empty=document.createElement('p');empty.textContent='本节没有文字，请翻到下一节或查看原版。';
           content.append(empty)
@@ -136,6 +160,7 @@ export async function openReader(x,preview,api,warn,after) {
             b.dataset.do=doName;b.dataset.id=x.id;b.textContent=text;
             b.setAttribute('aria-pressed',String(x.feedback===feedback));votes.append(b)
           }
+          if(!x.review&&unit===total-1)votes.prepend(finishButton());
           content.append(votes)
         }
         if(!simple)setPassage(data.text,unit,data.publicRevision);
@@ -162,6 +187,7 @@ export async function openReader(x,preview,api,warn,after) {
         img.src=prefix+'/image?page='+unit;await img.decode();if(ticket!==seq||!active)return;
         sc.replaceChildren(img)
       }
+      if(!preview&&!x.review&&mode!=='text'&&unit===total-1)sc.append(finishButton());
       nav();sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight);
       loaded=true;update(offset)
     }catch(e){if(active&&ticket===seq){sc.textContent='这一页未能打开，请重试或切换阅读模式。';nav();warn(e.message)}}
@@ -185,6 +211,8 @@ export async function openReader(x,preview,api,warn,after) {
         if(!active||mode!=='epub'||ticket!==seq)return;
         unit=loc.start.index;
         const pos=loc.start.displayed;loaded=true;nav();
+        endOfBook=Boolean(loc.atEnd&&!preview&&!x.review);
+        if(endOfBook)next.textContent='读完';
         update((pos.page-1)/Math.max(pos.total,1),loc.start.cfi)
       });
       await rendition.display(cfi||unit)
@@ -209,7 +237,7 @@ export async function openReader(x,preview,api,warn,after) {
   const fraction=()=>clamp(sc.scrollTop/Math.max(1,sc.scrollHeight-sc.clientHeight));
   sc.onscroll=()=>{if(mode!=='epub'&&loaded)update(fraction())};
   $('#prev').onclick=()=>mode==='epub'?rendition?.prev():jump(unit-1);
-  next.onclick=()=>mode==='epub'?rendition?.next():jump(unit+1);
+  next.onclick=()=>mode==='epub'?(endOfBook?finish():rendition?.next()):jump(unit+1);
   function focusMode(enabled){
     const offset=current?.offset??fraction();
     host.classList.toggle('focus',enabled);
@@ -248,14 +276,14 @@ export async function openReader(x,preview,api,warn,after) {
   async function leave(){
     if(!active||leaving)return;
     leaving=true;
-    await Promise.all([flush(),places.settle()]);
+    await Promise.all([flush(),places.settle(),confirmation?.catch(()=>{})]);
     if(pending&&!window.confirm('当前位置未同步，仍然退出吗？')){
       leaving=false;history.pushState({reading:true},'');return
     }
     active=false;chapter.abort();setPassage();events.abort();book?.destroy();pdf?.destroy();
     host.hidden=true;host.classList.remove('focus');host.replaceChildren();
     background.forEach(el=>el.inert=false);
-    document.body.classList.remove('reading');await after()
+    document.body.classList.remove('reading');await after(completed)
   }
   $('#exit').onclick=()=>history.state?.reading?history.back():leave();
   document.addEventListener('keydown',e=>{

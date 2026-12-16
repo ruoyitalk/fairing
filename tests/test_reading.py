@@ -172,7 +172,7 @@ def test_scanned_epub_follows_mixed_html_and_svg_order(instance):
     assert a.get(url+'2').status_code==404
 
 
-def test_negative_feedback_covers_all_home_rows_and_can_be_undone(instance):
+def test_negative_feedback_keeps_the_only_available_article_eligible(instance):
     a=browser(instance)
     key=store.uid("reading-style-feedback")
     with store.db() as c:
@@ -185,7 +185,8 @@ def test_negative_feedback_covers_all_home_rows_and_can_be_undone(instance):
     for label in ['太啰嗦','不喜欢文风','没兴趣']:
         assert a.post('/api/v1/works/'+key+'/state',json={'feedback':label}).status_code==200
         picks,item=library()
-        assert key not in picks and item['dismissed'] and not item['suggestible']
+        assert key in picks and not item['dismissed'] and item['suggestible']
+        assert item['feedback']==label
         assert a.get('/api/v1/works/'+key+'/read').json()['text']=='文本'
     assert a.post('/api/v1/works/'+key+'/state',json={'feedback':''}).status_code==200
     assert library()[1]['suggestible']
