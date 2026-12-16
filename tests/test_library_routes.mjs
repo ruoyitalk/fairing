@@ -52,7 +52,7 @@ test('the feature and the films are separate page bodies',()=>{
   assert.doesNotMatch(weeklyPage(issue,false),/id="films"/);
   assert.match(weeklyPage(issue,true),/id="films"/);
   assert.doesNotMatch(weeklyPage(issue,true),/id="week-switch"/);
-  for(const side of [true,false])assert.match(weeklyPage(issue,side),/href="\/weekly\/films"/)
+  for(const side of [true,false])assert.match(weeklyPage(issue,side),/href="\/cinema\/reading\/weekly\/films"/)
 });
 
 import {displayTitle} from '../reading/web/routes.js';

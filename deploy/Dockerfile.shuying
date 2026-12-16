@@ -1,0 +1,15 @@
+# Preserve the running CPU dependencies, public catalogue and vendored reader assets.
+# The staging command checks that this tag matches the running image ID and revision.
+ARG BASE
+FROM ${BASE}
+ARG REVISION
+LABEL org.opencontainers.image.revision="${REVISION}"
+WORKDIR /app
+USER root
+RUN rm -f reading/web/login.js reading/web/login.html
+COPY reading/ ./reading/
+COPY deploy/ ./deploy/
+COPY tests/ ./tests/
+USER 1000:1000
+ENTRYPOINT []
+CMD ["python","-B","-m","uvicorn","reading.engine:create","--factory","--host","0.0.0.0","--port","8501","--no-access-log","--no-server-header"]

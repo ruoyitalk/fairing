@@ -31,8 +31,7 @@ small,.eyebrow,.muted,.line,.more,.swap,.order-link{font-size:13px;color:var(--s
 #app,.masthead{width:var(--width);margin:auto}
 #app{padding:32px 0 max(76px,env(safe-area-inset-bottom))}
 .top{border-bottom:1px solid var(--rule)}
-.masthead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:64px}
-.logo{justify-self:start;font-size:17px;font-weight:650;white-space:nowrap;letter-spacing:.035em}
+.masthead{display:flex;justify-content:space-between;align-items:center;min-height:52px}
 .masthead nav,.tools{display:flex;align-items:center}
 .masthead nav{gap:26px}
 .masthead nav a,.sections a{min-width:36px;text-align:center;line-height:44px;color:var(--soft)}
@@ -40,7 +39,6 @@ small,.eyebrow,.muted,.line,.more,.swap,.order-link{font-size:13px;color:var(--s
 .tools{justify-self:end}
 .tools a,.tools button{position:relative;display:grid;place-items:center;width:42px;height:42px}
 .tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round}
-#waiting{position:absolute;right:0;top:1px;background:var(--ink);color:white;border-radius:10px;line-height:16px;min-width:16px;font:11px/16px system-ui}
 .front{display:grid;grid-template-columns:minmax(0,1fr);gap:30px}
 .resume,.row,.headline{width:100%;justify-content:start;text-align:start;gap:14px;min-width:0}
 .resume{border-bottom:1px solid var(--rule);padding-bottom:22px}
@@ -198,8 +196,7 @@ dialog:has(.menu),#type-dialog{width:min(360px,calc(100% - 32px))}
   :root{--width:calc(100% - 36px);--gutter:clamp(12px,4.3vw,21px)}
   #app{padding-top:20px}
   .masthead{min-height:54px;font-size:14px}
-  .masthead nav{gap:clamp(6px,3vw,17px)}
-  .logo{font-size:15px;letter-spacing:0}
+  .masthead nav{gap:22px}
   .tools a,.tools button{width:36px}
   .tools svg{width:18px}
   .head,.head.sub{margin-bottom:10px}
@@ -231,9 +228,7 @@ dialog:has(.menu),#type-dialog{width:min(360px,calc(100% - 32px))}
   dialog{padding:14px 18px}
 }
 @media(max-width:350px){
-  .masthead nav{gap:3px}
   .bar{gap:5px;padding-inline:10px}
-  .logo{font-size:14px}
   .pages a{min-width:25px;padding:5px 4px}
   .bar strong{text-align:start}
 }

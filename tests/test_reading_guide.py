@@ -1,12 +1,11 @@
 """Every model call is simulated. Never upload a title, a passage or user state."""
 import json
 import re
-from fastapi.testclient import TestClient
 from bs4 import BeautifulSoup
 
 from reading import guide, store, translation
 from reading.ranking import local_history, recommend
-from tests.test_reading import instance, browser, ORIGIN, HEADERS
+from tests.test_reading import instance, browser, public_browser, HEADERS
 
 
 def story(i,title,excerpt='',**fields):
@@ -90,18 +89,22 @@ def test_local_intro_keeps_a_sentence_and_ignores_credits():
 
 
 def test_asset_paths_bind_all_imports_and_icons_to_one_release(instance,tmp_path):
-    from reading.app import asset_base,ASSETS
+    from reading.content import asset_base,ASSETS
     client=browser(instance)
-    anon=TestClient(instance,base_url=ORIGIN)
-    for session,page in [(client,'/search'),(anon,'/')]:
+    for session,page in [(client,'/search'),(client,'/')]:
         res=session.get(page)
         doc=BeautifulSoup(res.text,'html.parser')
         urls=[x.get('src') or x.get('href') for x in doc.select('head script,head link')]
-        assert all(url.startswith(ASSETS+'/') and session.get(url).status_code==200 for url in urls)
+        # The shared icons and header style are stamped with the web revision by the Go gateway.
+        shared = {'/cinema/logo.svg','/cinema/mast.css'}
+        assert shared.issubset(urls)
+        local = [url for url in urls if url not in shared]
+        assert local and all(url.startswith('/cinema/reading'+ASSETS+'/') and
+                             session.get(url.removeprefix('/cinema/reading')).status_code==200 for url in local)
         assert 'no-store' in res.headers['cache-control']
         for icon in doc.select('svg'):
             assert icon['width']==icon['height']=='20' and icon['fill']=='none'
-    for module in ('home','reader','week','login','routes','lab','passage'):
+    for module in ('home','reader','week','routes','lab','passage'):
         payload=client.get(ASSETS+'/'+module+'.js')
         assert payload.status_code==200
         assert '本周探索' not in payload.text and '今天读什么' not in payload.text
@@ -134,7 +137,7 @@ def test_guide_summary_and_hint_require_action_and_verified_public_text(instance
     digest=client.get(route+'/read').json()['publicRevision']
     summary=route+'/summary'
     valid={'revision':digest}
-    assert TestClient(instance,base_url=ORIGIN,headers=HEADERS).post(summary,json=valid).status_code==401
+    assert public_browser().post(summary,json=valid,headers=HEADERS).status_code==404
     assert client.post(summary,json={'revision':'0'*64}).status_code==409
     assert client.post(summary,json=dict(valid,text='arbitrary')).status_code==422
     private=next(i for i in library['items'] if i['fmt']=='epub')

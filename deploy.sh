@@ -3,11 +3,13 @@
 # stay on the homeserver; the release directory is immutable.
 
 set -euo pipefail
-if [[ ${1:-} == reading-stage ]]; then
-  exec bash "$(dirname "$0")/deploy/reading-stage.sh"
-fi
+case ${1:-} in
+  reading-stage|reading-activate|reading-verify)
+    exec bash "$(dirname "$0")/deploy/shuying.sh" "${1#reading-}" "${@:2}"
+    ;;
+esac
 if [[ ${1:-} != legacy-recovery ]]; then
-  echo "Use ./deploy.sh reading-stage for the reading application. Legacy deployment is recovery only." >&2
+  echo "Use ./deploy.sh reading-stage PREVIOUS, then reading-activate or reading-verify PREVIOUS MOVIE. Legacy deployment is recovery only." >&2
   exit 2
 fi
 

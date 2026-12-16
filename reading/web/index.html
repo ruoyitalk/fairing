@@ -4,32 +4,40 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
-<title>若呓阅读</title>
-<link rel="icon" href="/static/mark.svg">
-<link rel="stylesheet" href="/static/site.css">
-<link rel="stylesheet" href="/static/lab.css">
-<script type="module" src="/static/home.js"></script>
+<title>若呓书影</title>
+<link rel="icon" href="/cinema/logo.svg">
+<link rel="stylesheet" href="/cinema/mast.css">
+<link rel="stylesheet" href="/cinema/reading/static/site.css">
+<link rel="stylesheet" href="/cinema/reading/static/lab.css">
+<script type="module" src="/cinema/reading/static/home.js"></script>
 </head>
 <body>
-<header class="top">
-  <div class="masthead">
-    <a class="logo" href="/">若呓阅读</a>
-    <nav aria-label="主导航">
-      <a href="/">首页</a><a href="/shelf">书架</a><a href="/articles">文章</a>
-    </nav>
-    <div class="tools">
-      <a href="/search" aria-label="找书和漫画" title="找书和漫画"><svg aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></a>
-      <button class="quiet" aria-label="更多" title="更多" data-do="options"><svg aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3"/></svg><span id="waiting" hidden></span></button>
-    </div>
+<header id="mast" class="paper">
+  <a class="brand" href="/" aria-label="若呓书影首页"><img alt="" width="34" height="34" src="/cinema/logo.svg">若呓书影</a>
+  <nav aria-label="主要导航">
+    <a href="/" data-view="home">首页</a><a href="/discover/tv" data-view="tv">新剧</a>
+    <a href="/discover/movies" data-view="movie">电影</a><a href="/cinema/reading/" data-view="reading" aria-current="page">阅读</a><a href="/cinema/mine" data-view="mine">我的</a>
+  </nav>
+  <div class="utilities">
+    <a id="open-search" href="/cinema/reading/search" aria-label="搜索书籍和漫画"><svg aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.3"/><path d="m16 16 5 5"/></svg><span>搜索</span></a>
+    <a href="/cinema/requests" data-view="requests">进度</a>
   </div>
 </header>
+<div class="top">
+  <div class="masthead">
+    <nav aria-label="阅读分类">
+      <a href="/cinema/reading/">推荐</a><a href="/cinema/reading/shelf">书架</a><a href="/cinema/reading/articles">文章</a>
+    </nav>
+    <div class="tools">
+      <button class="quiet" aria-label="更多" title="更多" data-do="options"><svg aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3"/></svg></button>
+    </div>
+  </div>
+</div>
 <template id="options">
   <div class="menu">
-    <a href="/requests">下载</a>
-    <a href="/weekly">小工具与片单</a>
+    <a href="/cinema/reading/weekly">小工具与片单</a>
     <button data-do="import">导入书籍或漫画</button>
     <button data-do="sources">内容来源</button>
-    <button data-do="logout">退出登录</button>
   </div>
 </template>
 <main id="app"><p class="empty">正在加载…</p></main>

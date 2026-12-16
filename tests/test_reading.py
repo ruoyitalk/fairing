@@ -2,8 +2,6 @@
 import io
 from pathlib import Path
 from zipfile import ZipFile
-import hashlib
-import importlib
 
 from PIL import Image
 from fastapi.testclient import TestClient
@@ -45,48 +43,39 @@ def sample(directory):
 def instance(tmp_path,monkeypatch):
     original=tmp_path/'books'
     sample(original)
-    secret=tmp_path/'secrets'
-    secret.mkdir()
-    for s in ['context_session_secret','google_client_id','google_client_secret','context_password','google_allowed_emails']:
-        (secret/s).write_text('fixture-'+s)
-    (secret/'hash').write_text(hashlib.sha256(b'local-fixture').hexdigest())
-    for k,v in dict(READING_DIR=tmp_path/'data',BOOKS_DIR=original,FAIRING_SECRET_DIR=secret,
-                    LEGACY_KEY_DIGEST_FILE=secret/'hash',FAIRING_OIDC_REDIRECT_URI=ORIGIN+'/oauth2callback').items():
+    for k,v in dict(READING_DIR=tmp_path/'data',BOOKS_DIR=original,
+                    SHUYING_ORIGIN='https://movie.reading.test').items():
         monkeypatch.setenv(k,str(v))
     store.index()
     sources.seed()
-    from reading import app
-    return importlib.reload(app).app
+    from reading import engine
+    return engine.private_app()
 
 
 def browser(app):
-    client=TestClient(app,base_url=ORIGIN,headers=HEADERS)
-    assert client.post('/auth/local',json={'password':'fixture-context_password'}).status_code==200
-    return client
+    # The test client represents the Go gateway on the private socket.
+    return TestClient(app,base_url=ORIGIN,headers=HEADERS)
+
+
+def public_browser():
+    from reading import engine
+    return TestClient(engine.public_app(store.root()/'content.sock','https://movie.reading.test'),
+                      base_url=ORIGIN,follow_redirects=False)
 
 
 def test_identity_and_legacy(instance):
-    a=TestClient(instance,base_url=ORIGIN)
-    assert a.get('/api/v1/library').status_code==401
-    assert a.get('/api/v1/labs/time/download').status_code==401
-    assert a.post('/auth/local',json={'password':'fixture-context_password'}).status_code==403
-    assert a.get('/books').status_code==401
-    headers={'X-API-Key':'local-fixture'}
-    entries=a.get('/books',headers=headers).json()
-    assert len(entries)==3
-    assert all(item['path'].startswith('/app/books/') for item in entries)
-    first=entries[0]['path']
-    original=a.get('/books/file',params={'path':first},headers=headers)
-    assert original.status_code==200
-    assert a.get('/books/file',params={'path':Path(first).name},headers=headers).content==original.content
-    assert a.get('/books/file',params={'path':'/app/books/../'+Path(first).name},headers=headers).status_code==404
-    assert a.get('/books/file',params={'path':first}).status_code==401
-    assert a.get('/api/v1/library',headers=headers).status_code==401
-    assert a.get('/books/file',params={'path':'../other.pdf'},headers=headers).status_code==404
+    a=public_browser()
+    headers={'X-API-Key':'retired-key','Cookie':'fairing_read=retired'}
+    for path in ['/api/v1/library','/api/v1/labs/time/download','/books','/books/file','/auth/google']:
+        assert a.get(path,headers=headers).status_code==404
+    assert a.post('/auth/local',json={'password':'unused'}).status_code==404
+    assert a.post('/auth/logout',headers=headers).status_code==404
+    assert a.get('/login').headers['location']=='https://movie.reading.test/cinema/reading/'
     b=browser(instance)
     assert b.get('/').status_code==200
-    assert b.post('/auth/logout').status_code==200
-    assert b.get('/api/v1/library').status_code==401
+    assert b.get('/books/file',params={'path':'../other.pdf'},headers=headers).status_code==404
+    assert b.get('/login').status_code==404
+    assert b.post('/auth/local',json={}).status_code==404
 
 
 def test_week_and_offline_download(instance):
@@ -204,19 +193,20 @@ def test_negative_feedback_covers_all_home_rows_and_can_be_undone(instance):
 
 
 def test_library_pages_and_ranked_catalogue(instance):
-    public=TestClient(instance,base_url=ORIGIN)
-    from reading.app import ASSETS
+    public=public_browser()
+    from reading.content import ASSETS
     signed=browser(instance)
-    for path in ('/shelf?filter=书籍&page=2','/articles?page=2','/search','/requests','/weekly','/weekly/films'):
-        login=public.get(path)
-        assert login.status_code==200 and ASSETS+'/login.js' in login.text
-        assert '小城故事' not in login.text and '/home.js' not in login.text
+    for path in ('/shelf?filter=书籍&page=2','/articles?page=2','/search','/weekly','/weekly/films'):
+        entry=public.get(path)
+        assert entry.status_code==302
+        assert entry.headers['location']=='https://movie.reading.test/cinema/reading'+path.split('?')[0]
+        assert '小城故事' not in entry.text and '/home.js' not in entry.text
         page=signed.get(path)
-        assert page.status_code==200 and ASSETS+'/home.js' in page.text
-        assert 'href="/weekly"' in page.text and 'no-store' in page.headers['cache-control']
-    assert public.get('/api/v1/library').status_code==401
+        assert page.status_code==200 and '/cinema/reading'+ASSETS+'/home.js' in page.text
+        assert 'href="/cinema/reading/weekly"' in page.text and 'no-store' in page.headers['cache-control']
+    assert public.get('/api/v1/library').status_code==404
     assert signed.get('/weekly/unlisted').status_code==404
-    assert signed.get('/static/routes.js').status_code==200
+    assert signed.get(ASSETS+'/routes.js').status_code==200
     data=signed.get('/api/v1/library').json()
     assert set(data['readingOrder'])=={i['id'] for i in data['items'] if i['suggestible']}
     assert set(data['picks']) <= set(data['readingOrder'])
@@ -240,7 +230,7 @@ def test_public_passage_and_cache(instance, monkeypatch):
     req=dict(unit=0,start=start,end=end,revision=data['publicRevision'])
     endpoint=route+'/translation'
     assert not received
-    assert TestClient(instance,base_url=ORIGIN,headers=HEADERS).post(endpoint,json=req).status_code==401
+    assert public_browser().post(endpoint,json=req,headers=HEADERS).status_code==404
     for patch,status in [({'text':'test'},422),({'start':'2'},422),({'end':start},400),
                          ({'end':start+1601},400),({'unit':1},404),({'end':len(text)+1},400),
                          ({'revision':'0'*64},409)]:

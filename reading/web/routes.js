@@ -1,3 +1,10 @@
+export const base='/cinema/reading';
+export const localPath=path=>path.startsWith(base+'/')?path.slice(base.length):path;
+export function readerURL(path){
+  if(!path.startsWith('/')||path.startsWith('//'))throw Error('无效的书架路径');
+  if(path==='/requests')return '/cinema/requests?scope=books';
+  return base+localPath(path)
+}
 // Only these local addresses may be restored after a sign-in.
 export const pages = {
   '/':'首页', '/shelf':'书架', '/articles':'文章', '/search':'找书',
@@ -10,8 +17,9 @@ export function readerPath(path, hash='') {
   return Object.hasOwn(pages,path) ? path : '/';
 }
 export function returnPath(url) {
-  const path=readerPath(url.pathname,url.hash);
-  if (path!==url.pathname || !['/articles','/shelf'].includes(path)) return path;
+  const route=localPath(url.pathname);
+  const path=readerPath(route,url.hash);
+  if (path!==route || !['/articles','/shelf'].includes(path)) return path;
   const params=new URLSearchParams(), current=new URLSearchParams(url.search);
   for(const key of ['filter','topic','page']){
     const v=current.get(key);

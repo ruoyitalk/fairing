@@ -1,3 +1,4 @@
+import {base} from './routes.js';
 import {labs,mountLab} from './lab.js';
 
 // These are optional public references. Nothing is fetched while browsing at home.
@@ -21,8 +22,8 @@ function positions(weekly){
 
 export function weeklyPage(weekly,films){
   const head=`<nav class="sections" aria-label="小工具与片单">
-      <a href="/weekly" ${films?'':'aria-current="page"'}>小工具</a>
-      <a href="/weekly/films" ${films?'aria-current="page"':''}>本周片单</a>
+      <a href="${base}/weekly" ${films?'':'aria-current="page"'}>小工具</a>
+      <a href="${base}/weekly/films" ${films?'aria-current="page"':''}>本周片单</a>
     </nav>`;
   if(films)return head+`<div class="film-label"><small>每周一更新 · 5 部影视</small>
     <a id="film-home" ${external}>Seerr 选片 ↗</a></div>
@@ -83,7 +84,7 @@ export function mountWeek(root,weekly,articles,row,esc,films){
     el('#week-notes').innerHTML=`<article><span class="eyebrow">相关阅读</span><h3>${title}</h3>
       <p>${summary}</p><a class="note-origin" href="${href}" ${external}>${label} · 英文原文 ↗</a>
       ${match?'<h4>站内文章</h4>'+row(match):''}</article>
-      <a class="note-origin" href="/api/v1/labs/${key}/download" download>离线使用（HTML）</a>`;
+      <a class="note-origin" href="${base}/api/v1/labs/${key}/download" download>离线使用（HTML）</a>`;
   }
   show(weekly.lab);
 }

@@ -4,7 +4,7 @@
 
 **ruoyi_talk** · v1.0.0 · MIT
 
-Fairing combines books, comics and articles in one web reader. It stores reading progress and feedback on the home server. The daily collector, historical index and Payload queue remain available. See the [web reader guide](docs/READING_zh.md) for the API, storage and release procedure.
+Fairing processes books, comics and articles for 若呓书影. The shared front end owns login, search and the progress view. A private Unix socket serves reading content. The daily collector, original books and local reading history stay in place. See the [reader guide](docs/READING_zh.md) for the API and deployment steps.
 
 ---
 

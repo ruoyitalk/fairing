@@ -1,3 +1,4 @@
+import {base} from './routes.js';
 import {enableTranslation,articleGuide} from './passage.js';
 import {displayToc,prose,readingPercent,titlePage} from './parallel.js';
 const $=s=>document.querySelector(s);
@@ -12,7 +13,7 @@ async function dependency(src) {
 }
 
 export async function openReader(x,preview,api,warn,after) {
-  const host=$('#reader'), path='/works/'+x.id, prefix='/api/v1'+path;
+  const host=$('#reader'), path='/works/'+x.id, prefix=base+'/api/v1'+path;
   let mode=x.image_pages?'comic':preview?'text':x.position?.mode||({pdf:'pdf',cbz:'comic'}[x.fmt]||'text');
   let unit=preview?x.preview:(x.position?.unit||0), total=x.units||1, rev=x.rev, toc=[],original=false;
   let font=Number(localStorage.getItem('reading-size'))||20, blocked=false, active=true;
