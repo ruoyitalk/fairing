@@ -43,6 +43,22 @@ NOISE = re.compile(
     re.I)
 
 
+def display_copy(original, src, link):
+    """Prefer the publisher's resize of the same asset over a large camera original."""
+    if original.netloc not in CDN['少数派'] or original.query:
+        return original
+    if not src or len(src)>3000 or any(c in src for c in ('\\','\r','\n')):
+        return original
+    try:
+        small=urlsplit(urljoin(link,src))
+    except ValueError:
+        return original
+    if (small.scheme in ('http','https') and small.netloc==original.netloc and small.path==original.path
+            and re.search(r'imageView|imageMogr|resize|thumbnail',small.query)):
+        return small
+    return original
+
+
 def image_url(node, link, hosts):
     for attr in ('data-original', 'data-src', 'data-lazy-src', 'data-actualsrc', 'data-lazy', 'src'):
         val = node.get(attr, '').strip()
@@ -54,6 +70,8 @@ def image_url(node, link, hosts):
             continue
         if url.scheme in ('https','http') and url.netloc in hosts and url.path not in ('','/'):
             if not re.search(r'(?:\.svg$|/avatars?/|/(?:pixel|spacer|loading|blank)\.)',url.path,re.I):
+                if attr=='data-original':
+                    url=display_copy(url,node.get('src','').strip(),link)
                 return url._replace(scheme='https',fragment='').geturl()
     return ''
 
@@ -267,7 +285,9 @@ def refresh(limit=12, seconds=90, *, recheck=()):
                         options={}
                         if row['source'] in ('少数派','豆瓣书评') and urlsplit(url).netloc not in publishers:
                             options['publisher']=urlsplit(row['url']).netloc
-                        pic=raster(sources.fetch(url,hosts,**options))
+                        pic=raster(sources.fetch(url,hosts,illustration=True,**options))
+                    except sources.ResponseTooLarge:
+                        return None
                     except (ValueError,OSError,requests.RequestException,Image.DecompressionBombError):
                         return False
                     return (at,caption,alt,*pic) if pic else None

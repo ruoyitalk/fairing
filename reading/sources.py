@@ -39,7 +39,12 @@ PUBLISHERS = {
 PUBLISHERS.update({k:{PAPER} for k in CHANNELS})
 
 
-def fetch(url, hosts, params=None, *, publisher=None):
+class ResponseTooLarge(ValueError):
+    """A persistent size limit, distinct from network failure."""
+
+
+def fetch(url, hosts, params=None, *, publisher=None, illustration=False):
+    byte_limit=6_000_000 if illustration else 4_000_000
     headers={'User-Agent':'FairingHomeReader/1.0 (personal reading; https://github.com/ruoyitalk/fairing)'}
     if publisher is not None:
         # Public CDN subrequests can require the referring publisher origin.
@@ -61,8 +66,8 @@ def fetch(url, hosts, params=None, *, publisher=None):
             data=bytearray()
             for chunk in r.iter_content(32768):
                 data.extend(chunk)
-                if len(data)>4_000_000:
-                    raise ValueError('Response too large')
+                if len(data)>byte_limit:
+                    raise ResponseTooLarge('Response too large')
             return bytes(data)
     raise ValueError('Redirect loop')
 

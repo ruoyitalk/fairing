@@ -45,6 +45,7 @@ def test_backfill_only_fetches_allowed_images_and_serves_same_origin(instance,mo
     initial=client.get(path+'/read').json()
     visited=[]
     def get(url,hosts,**kwargs):
+        assert kwargs.pop('illustration',False)==(url!=story['url'])
         assert kwargs==({'publisher':'sspai.com'} if 'cdnfile.' in url else {})
         visited.append(url)
         assert url.split('/')[2] in hosts
@@ -144,6 +145,46 @@ def test_image_subrequest_exposes_only_public_origin_and_respects_redirects(monk
     assert len(replies)==1
     assert replies[0][1]['headers']['Referer']=='https://sspai.com/'
     assert set(replies[0][1]['headers'])=={'Referer','User-Agent'}
+
+
+def test_sspai_prefers_own_resize_but_never_another_path_or_host(instance):
+    story,raw=public_story()
+    hosts={'sspai.com','cdnfile.sspai.com','cdn.sspai.com'}
+    original='https://cdnfile.sspai.com/one.jpg'
+    small=original+'?imageMogr2/thumbnail/1120x'
+    for src in (small,small.replace('one','other'),small.replace('cdnfile.','cdn.'),'https://[invalid',
+                'https://elsewhere.test/one.jpg?resize','/blank.gif',original+'?extra=1'):
+        edited=raw.replace(b'/loading.gif',src.encode())
+        link=art.candidates(edited,story,hosts)[0][0]
+        assert link==(small if src==small else original)
+
+
+def test_stream_limits_are_distinct_and_bounded(monkeypatch):
+    host='cdnfile.sspai.com'
+    def reply(url,**kw):
+        result=requests.Response()
+        result.status_code=200
+        result._content=b'x'*int(url.split('/')[-1])
+        result._content_consumed=True
+        return result
+    monkeypatch.setattr(sources.requests,'get',reply)
+    with pytest.raises(sources.ResponseTooLarge):
+        sources.fetch('https://'+host+'/4000001',{host})
+    assert len(sources.fetch('https://'+host+'/5400000',{host},illustration=True))==5400000
+    with pytest.raises(sources.ResponseTooLarge):
+        sources.fetch('https://'+host+'/6000001',{host},illustration=True)
+
+
+def test_oversize_picture_does_not_requeue_the_entire_article(instance,monkeypatch):
+    story,raw=public_story()
+    def fetch(url,hosts,**kwargs):
+        if url==story['url']:return raw
+        if url.endswith('.jpg'):raise sources.ResponseTooLarge('Response too large')
+        return picture()
+    monkeypatch.setattr(sources,'fetch',fetch)
+    result=art.refresh()
+    assert result['retry']==0 and result['photos']==1
+    assert art.refresh()['checked']==0
 
 
 def test_refresh_can_revisit_exactly_one_publication(instance,monkeypatch):
