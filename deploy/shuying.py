@@ -34,7 +34,7 @@ def exclusive(path, mode='rb'):
         yield
 
 
-def snapshot(data, target):
+def snapshot(data, target, *, compare_rows=False):
     active = data/'reading.sqlite'
     require(active.is_file() and not active.is_symlink() and not target.exists() and not target.is_symlink(),
             'Invalid snapshot path')
@@ -47,21 +47,22 @@ def snapshot(data, target):
             require(not dest.execute('PRAGMA foreign_key_check').fetchone(), 'Snapshot references invalid')
             counts = [dest.execute('SELECT COUNT(*) FROM '+table).fetchone()[0]
                       for table in ('files','state','reading_requests')]
-    return counts
+            # Hash through the open backup connection. Reopening a WAL snapshot
+            # read-only can leave root-owned -wal and -shm files in the worker's directory.
+            return (counts, saved_rows(dest)) if compare_rows else counts
 
 
-def saved_rows(database):
+def saved_rows(conn):
     """Compare the entire original index, progress, jobs and prior pins on the isolated copy."""
     result = {}
-    with contextlib.closing(sqlite3.connect(database.as_uri()+'?mode=ro', uri=True)) as conn:
-        for table in ('files','state','reading_requests','reading_bookmarks'):
-            digest = hashlib.sha256()
-            exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
-            # The first release with bookmarks adds an empty table to existing libraries.
-            if table != 'reading_bookmarks' or exists:
-                for row in conn.execute('SELECT * FROM '+table+' ORDER BY rowid'):
-                    digest.update(repr(row).encode('utf-8') + b'\n')
-            result[table] = digest.digest()
+    for table in ('files','state','reading_requests','reading_bookmarks'):
+        digest = hashlib.sha256()
+        exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+        # The first release with bookmarks adds an empty table to existing libraries.
+        if table != 'reading_bookmarks' or exists:
+            for row in conn.execute('SELECT * FROM '+table+' ORDER BY rowid'):
+                digest.update(repr(row).encode('utf-8') + b'\n')
+        result[table] = digest.digest()
     return result
 
 
@@ -172,8 +173,8 @@ def trial(ctx, origin):
         sockets = Path(directory)
         socket_dir(sockets)
         target = root/'reading.sqlite'
-        before = snapshot(ctx['data'],target)
-        records = saved_rows(target)
+        before, records = snapshot(ctx['data'],target,compare_rows=True)
+        require(not any(root.glob('reading.sqlite-*')), 'Candidate snapshot has sidecar files')
         os.chown(root,1000,1000)
         os.chown(target,1000,1000)
         # Keep the downloader idle even when the actual queue has outstanding jobs.
@@ -189,8 +190,9 @@ def trial(ctx, origin):
             finally:
                 docker('stop','-t','12',cid)
                 docker('rm',cid)
-        require(before == snapshot(root,root/'after.sqlite'),'Trial altered record counts')
-        require(records == saved_rows(root/'after.sqlite'),'Trial altered saved library records')
+        after, current = snapshot(root,root/'after.sqlite',compare_rows=True)
+        require(before == after,'Trial altered record counts')
+        require(records == current,'Trial altered saved library records')
         print('Verified index, progress, requests and bookmark rows on the isolated copy',flush=True)
         print('Isolated copy verified, file/state/queue counts',*before,flush=True)
 
