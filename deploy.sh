@@ -19,11 +19,8 @@ REMOTE_ROOT="${FAIRING_REMOTE_ROOT:-/opt/docker/fairing-releases}"
 REMOTE_ENV_FILE="${FAIRING_REMOTE_ENV_FILE:-/opt/docker/fairing/.env}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 FULL_REVISION="$(git -C "$SCRIPT_DIR" rev-parse HEAD)"
-SOURCE_REVISION="$(git -C "$SCRIPT_DIR" rev-parse --short=12 HEAD)"
-if [[ -n "$(git -C "$SCRIPT_DIR" status --porcelain)" ]]; then
-  echo "Refusing to deploy a dirty worktree" >&2
-  exit 1
-fi
+bash "$SCRIPT_DIR/deploy/check-main.sh" "$FULL_REVISION"
+SOURCE_REVISION="$(git -C "$SCRIPT_DIR" rev-parse --short=12 "$FULL_REVISION")"
 REMOTE_DIR="$REMOTE_ROOT/$FULL_REVISION"
 IMAGE="fairing:${SOURCE_REVISION}"
 
@@ -37,7 +34,7 @@ fi
 
 echo "==> Preparing Fairing revision $SOURCE_REVISION"
 incoming="$(ssh "${SSH_ARGS[@]}" "$DEPLOY_HOST" "install -d -m 0755 '$REMOTE_ROOT'; mktemp -d '$REMOTE_ROOT/.incoming-${SOURCE_REVISION}.XXXXXX'")"
-git -C "$SCRIPT_DIR" archive --format=tar HEAD |
+git -C "$SCRIPT_DIR" archive --format=tar "$FULL_REVISION" |
   ssh "${SSH_ARGS[@]}" "$DEPLOY_HOST" "tar -xf - -C '$incoming'"
 ssh "${SSH_ARGS[@]}" "$DEPLOY_HOST" "set -eu
   if [ -d '$REMOTE_DIR' ]; then
