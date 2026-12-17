@@ -62,7 +62,7 @@ function cover(x){
     `<img loading="lazy" alt="" src="${base}/api/v1/works/${x.id}/image">`:''}</span>`
 }
 root.addEventListener('error',e=>{
-  if(e.target.matches?.('.binding img'))e.target.hidden=true
+  if(e.target.matches?.('.binding img,.front img'))e.target.hidden=true
 },true);
 function book(x,featured){
   const request=keyById(x.id);
@@ -82,15 +82,36 @@ function row(x){
   return `<button class="row" data-do="${x.ready?'read':'detail'}" data-id="${x.id}">
     ${paper(x)?'':cover(x)}<span class="row-body"><b>${title(x)}</b><small>${x.position?percent(x)+' · ':''}${info(x)}</small></span></button>`
 }
-function resume(x){
-  const cue=x.recall?'…'+x.recall:(!x.position?.offset?x.intro||x.excerpt:'');
-  return `<div class="resume-tile"><button class="resume" data-do="read" data-id="${x.id}" title="${esc(x.title)}">
-    ${paper(x)?'':cover(x)}<span><small>${percent(x)}${credit(x)?' · '+esc(credit(x)):''}</small><strong>${title(x)}</strong>
-    ${x.chapterName?'<small>'+esc(x.chapterName)+'</small>':''}
-    ${cue?'<span class="intro" dir="auto">'+esc(cue)+'</span>':''}</span>
-    <span aria-hidden="true">›</span></button>
-    <button type="button" class="remove-resume" data-do="hideResume" data-id="${x.id}"
-      aria-label="从继续读移除《${title(x)}》" title="从继续读移除，保留进度">×</button></div>`
+function artwork(x,wide=false){
+  const fig=x.frontFigure;
+  const photo=paper(x)&&fig&&/^[a-f0-9]{32}$/.test(fig.id)&&fig.width>=540&&fig.height>=265
+    &&fig.width/fig.height>=1.27&&fig.width/fig.height<=2.25;
+  if(!photo&&(!x.cover||!x.ready||paper(x)))return '';
+  const src=base+'/api/v1/works/'+encodeURIComponent(x.id)+'/image'+(photo?'?figure='+fig.id:'');
+  return `<img class="${photo&&wide?'panorama':'jacket'}" src="${esc(src)}" alt="" decoding="async" ${wide?'':'loading="lazy"'}>`
+}
+function feature(x,resuming){
+  const sample=!resuming&&!paper(x)&&!x.image_pages&&['text','epub'].includes(x.fmt);
+  const tag=resuming?'在读':paper(x)?'文章':'试读';
+  const meta=resuming?[x.chapterName,percent(x)]:[credit(x),x.minutes?x.minutes+' 分钟':''];
+  const cue=resuming?(x.recall?'…'+Array.from(x.recall).slice(-64).join(''):''):x.passage||x.intro;
+  const label=resuming?'继续读':sample?'试读一段':'阅读全文';
+  const tool=resuming?`<button type="button" class="remove-resume" data-do="hideResume" data-id="${x.id}"
+      aria-label="从继续读移除《${title(x)}》" title="从继续读移除，保留进度">×</button>`:moreButton(x);
+  return `<div class="lead-tile${resuming?' resume-tile':''}"><button class="quiet open-feature" data-do="${sample?'sample':'read'}" data-id="${x.id}">
+    ${artwork(x,true)}<span class="passage-text"><small><b>${tag}</b> ${esc(meta.filter(Boolean).join(' · '))}</small>
+    <strong dir="auto">${title(x)}</strong>
+    ${cue&&cue!==x.title?`<span class="fragment" dir="auto">${esc(cue)}</span>`:''}
+    <span class="read-now">${label}<span aria-hidden="true">→</span></span></span></button>${tool}</div>`
+}
+function teaser(x){
+  const tag=paper(x)?'文章':x.ready?'书籍':'书目简介';
+  const line=x.passage||x.intro;
+  return `<article class="suggestion"><button class="quiet suggestion-open" data-do="${x.ready?'read':'detail'}" data-id="${x.id}">
+    ${artwork(x)}<span class="snippet"><small>${esc([tag,credit(x)].filter(Boolean).join('　'))}</small>
+      <strong dir="auto">${title(x)}</strong>
+      ${line&&line!==x.title?`<span dir="auto" class="snippet-text">${esc(line)}</span>`:''}</span></button>
+    ${moreButton(x)}</article>`
 }
 function article(x){
   const date=x.day&&x.day!==today?' · '+x.day.replaceAll('-','.') : '';
@@ -102,30 +123,25 @@ function article(x){
     ${skipButton(x)}${moreButton(x)}</div></article>`
 }
 const stories=data=>`<div class="stories">${data.map(article).join('')}</div>`;
-const narrow=matchMedia('(max-width: 600px)');
-narrow.addEventListener('change',()=>{if(page==='home')draw()});
-function highlight(books){
-  const lead=x=>[x.intro,x.excerpt].find(s=>s&&s!==x.title&&s.trim().length>=12);
-  const x=books.find(a=>a.ready&&lead(a))||books.find(lead);
-  if(!x)return '';
-  const sample=x.ready&&!x.image_pages&&['text','epub'].includes(x.fmt);
-  return `<div class="book-lead"><strong>${title(x)}</strong>
-    <span class="intro" dir="auto">${esc(lead(x).slice(0,145))}</span>
-    ${action(sample?'sample':x.ready?'read':'detail',sample?'试读一段':x.ready?'打开阅读':'查看版本',x.id,'quiet')}</div>`
-}
 function daily(){
-  const front=frontPage(picks,ranked,round,narrow.matches?3:4,offers.filter(x=>!keyById(x.id)),today);
+  const front=frontPage(picks,ranked,0,36,offers.filter(x=>!keyById(x.id)),today);
   const current=resumeRows(items);
   const arrivals=arrivalList(items,requests);
   const arrivalText=arrivals.some(x=>x.options)?' 本想读的书有同名版本，去核对':' 本想读的书有了可读版本';
-  const swap=front.canRotate?action('rotate','换一组','','quiet swap'):'';
+  const candidates=front.books.filter(x=>x.ready&&!x.dismissed&&!x.image_pages&&['text','epub'].includes(x.fmt)).slice(0,2)
+    .concat(front.articles.filter(x=>x.passage&&!x.dismissed));
+  const lead=!current.length&&candidates.length?candidates[round%candidates.length]:null;
+  const books=front.books.filter(x=>x.id!==lead?.id);
+  const news=front.articles.filter(x=>x.id!==lead?.id);
+  const rows=books.length?[books[round%books.length]]:[];
+  for(let i=0;i<Math.min(2,news.length);i++)rows.push(news[(round*2+i)%news.length]);
+  const swap=books.length>1||news.length>2||lead&&candidates.length>1?action('rotate','换一组','','quiet swap'):'';
   return `<h1 class="sr-only">阅读</h1><div class="front">
-    ${current.length?`<section class="continue">${sub('继续读',current.length>1?link('/shelf?filter=在读','全部在读 · '+current.length):'')}<div class="recent-work">${current.slice(0,3).map(resume).join('')}</div></section>`:''}
+    ${current.length?`<section class="continue" aria-label="继续读"><div class="recent-work">${current.slice(0,3).map(x=>feature(x,true)).join('')}</div>
+      ${current.length>1?link('/shelf?filter=在读','全部在读 · '+current.length):''}</section>`:lead?feature(lead,false):''}
     ${arrivals.length?`<div class="arrivals">${link('/shelf?filter=想读',arrivals.length+arrivalText)}</div>`:''}
-    <section class="featured">${sub('推荐书目',swap)}
-      ${front.books.length?covers(front.books,true)+highlight(front.books):link('/search','找书和漫画')}</section>
-    <section class="front-news">${sub('文章',link('/articles','更多'))}
-      ${front.articles.length?stories(front.articles.slice(0,3)):link('/articles','浏览文章')}</section>
+    ${rows.length?`<section class="suggestions">${sub('推荐',swap)}${rows.map(teaser).join('')}</section>`:''}
+    <div class="head">${link('/search','找书和漫画')}${link('/articles','全部文章')}</div>
   </div>`
 }
 function group(data){
@@ -504,7 +520,12 @@ async function openWork(id,preview=false,review=false){
 }
 async function handle(el){
   const {do:op,id}=el.dataset,x=byId[id];
-  if(op==='rotate'){round++;draw();$('.swap')?.focus({preventScroll:true});return}
+  if(op==='rotate'){
+    round++;draw();
+    $('.swap')?.focus({preventScroll:true});
+    if(!resumeRows(items).length)window.scrollTo(0,0);
+    return
+  }
   if(op==='preview-book'||op==='version'){
     const book=[...editions,...notices].find(d=>d.id===id)||x;
     if(book)previewBook(book);

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from typing import Literal
 from zipfile import ZipFile, BadZipFile
+from xml.etree.ElementTree import ParseError
 import tempfile
 
 from fastapi import APIRouter, HTTPException, UploadFile
@@ -20,7 +21,7 @@ from . import bookmarks, store, sources, orders, catalogue, translation, shelf, 
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import recommend, local_history
-from . import illustrations
+from . import illustrations, passages
 from .weekly import edition, takeaway
 
 PUBLIC = Path(__file__).parent/'web'
@@ -71,18 +72,26 @@ def add_context(item):
         return
     try:
         unit=int(p.get('unit',0))
-        data=text_unit(store.one(item['id']),unit)
+        row=store.one(item['id'])
+        data=text_unit(row,unit)
         text=data['text']
         # Offsets are fractions of a reflowed chapter. Prefer words just
         # behind the reader, not a synopsis of what happens next.
         end=int(len(text)*max(0,min(1,float(p.get('offset') or 0))))
         line=' '.join(text[max(0,end-94):end].split())
-        if len(line)>=15:
-            item['recall']=line
         if len(data['toc'])>1:
             item['chapterName']=data['toc'][unit][:64]
+        if len(line)<15 and unit>data.get('firstText',0):
+            previous=text_unit(row,unit-1)['text'].rstrip()
+            line=' '.join(previous[-94:].split())
+        if len(line)>=15 and not guide._BOILER.search(line) and not passages._CREDITS.search(line):
+            item['recall']=line
+        if row.get('kind')=='article':
+            image=passages.picture(row,end)
+            if image:
+                item['frontFigure']=image
     except (HTTPException,KeyError,ValueError,TypeError,IndexError,OverflowError,
-            OSError,BadZipFile,RuntimeError):
+            OSError,BadZipFile,RuntimeError,ParseError):
         # A missing volume must not prevent loading the rest of the shelf.
         return
 
@@ -108,6 +117,7 @@ def library():
                   key=lambda x:x.get('touched') or 0,reverse=True)
     for current in recent[:3]:
         add_context(current)
+    passages.enrich(items,order)
     for item in items:
         item['excerpt']=item['excerpt'][:145]
     weekly=edition(day)

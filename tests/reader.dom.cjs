@@ -152,7 +152,7 @@ test('full article keeps local images in position, then finish, undo and reread 
     if(route==='/requests')return Response.json({requests:[]});
     if(route==='/library')return Response.json({items:[{...article,position:place,rev,finished}],offers:[],picks:[],sources:[]});
     if(route===work+'/place')return Response.json({rev,finished,position:place,bookmarks:[]});
-    if(route.startsWith(work+'/read?'))return Response.json({text:body,toc:[article.title],figures:[
+    if(route.startsWith(work+'/read?'))return Response.json({text:body,toc:['正文'],figures:[
       {id:'b'.repeat(32),at:Array.from(paragraph).length+2,caption:'<桥边>',alt:'一艘船',width:720,height:360},
       {id:'/absolute?url=https://elsewhere.invalid',at:7}
     ]});
@@ -171,6 +171,8 @@ test('full article keeps local images in position, then finish, undo and reread 
   await until(()=>$('.headline'));
   $('.headline').click();
   await until(()=>$('.story-image img'));
+  assert.equal($('#prose h2').textContent,article.title);
+  assert.equal($('#reader strong').textContent,article.source);
   assert.equal(document.querySelectorAll('figure').length,1);
   const figure=$('.story-image');
   assert.equal(figure.previousElementSibling.textContent,paragraph);
@@ -240,4 +242,64 @@ test('continue has a distinct remove button, undo keeps the same place',async t=
   $('#toast button').click();
   await until(()=>$('.continue'));
   assert.deepEqual(writes,[{action:'hideResume',rev:5},{action:'showResume',rev:5}])
+});
+
+test('reading front uses a local opening once, falls back without artwork and keeps offers separate',async t=>{
+  const $=environment(t);
+  history.replaceState(null,'',base+'/');
+  const figure={id:'f'.repeat(32),width:830,height:520,at:0};
+  const phrase='女儿回来以后，父亲第一次把船票交到了她手里。';
+  const current={...book,title:'一本名字很长、没有封面的书，靠正文也能继续读下去',position,recall:phrase};
+  const article={...book,id:'b'.repeat(32),position:null,suggestible:true,fmt:'text',kind:'article',
+    title:'一条河',passage:phrase,frontFigure:figure};
+  let hide=false;
+  globalThis.fetch=async(url,opts)=>{
+    const route=url.slice((base+'/api/v1').length);
+    if(route==='/library')return Response.json({items:[{...current,resumeHidden:hide},article],picks:[article.id],
+      readingOrder:[article.id],offers:[{id:'c'.repeat(32),title:'海边',kind:'book',fmt:'listing',edition:true,
+        intro:'这是只有版本信息的书目。'}],sources:[]});
+    if(route==='/requests')return Response.json({requests:[]});
+    assert.equal(route,work+'/state');
+    assert.equal(JSON.parse(opts.body).action,'hideResume');
+    hide=true;return Response.json({rev:book.rev})
+  };
+  await import('../reading/web/home.js?opening');
+  await until(()=>$('.open-feature'));
+  assert.equal($('.open-feature img'),null);
+  assert.equal($('.open-feature strong').textContent,current.title);
+  assert.equal($('.fragment').textContent,'…'+phrase);
+  assert.equal($('.suggestion-open').dataset.do,'detail');
+  assert.match($('.suggestion-open').textContent,/书目简介/);
+  assert.doesNotMatch($('.front').textContent,/可下载|查看版本/);
+  $('.remove-resume').click();
+  await until(()=>$('.open-feature .panorama'));
+  assert.equal($('.panorama').getAttribute('src'),base+'/api/v1/works/'+article.id+'/image?figure='+figure.id);
+  assert.equal($('.fragment').textContent,phrase);
+  assert.equal($('.front').textContent.split(phrase).length,2);
+  $('.panorama').dispatchEvent(new window.Event('error'));
+  assert.equal($('.panorama').hidden,true);
+  assert.equal($('.open-feature').dataset.do,'read')
+});
+test('reader follows system until the user explicitly picks paper and does not alter position',async t=>{
+  const $=environment(t);
+  let update;
+  const query={matches:true,addEventListener(name,fn){update=fn}};
+  globalThis.matchMedia=()=>query;
+  const {openReader}=await import('../reading/web/reader.js?system');
+  const api=async route=>{
+    assert.match(route,/\/read\?unit=/);
+    return read(1)
+  };
+  await openReader(book,true,api,assert.fail,()=>{});
+  assert($('#reader').classList.contains('night'));
+  query.matches=false;update();
+  assert(!$('#reader').classList.contains('night'));
+  $('#night').click();update();
+  assert($('#reader').classList.contains('night'));
+  $('[data-paper=auto]').click();
+  assert(!$('#reader').classList.contains('night'));
+  $('#typeface').click();
+  assert($('#reader').classList.contains('sans'));
+  assert.equal($('#prose').querySelector('p').textContent,read(1).text);
+  $('#exit').click()
 });

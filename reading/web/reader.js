@@ -17,7 +17,7 @@ export async function openReader(x,preview,api,warn,after) {
   const host=$('#reader'), path='/works/'+x.id, prefix=base+'/api/v1'+path;
   let mode=x.image_pages?'comic':preview?'text':x.position?.mode||({pdf:'pdf',cbz:'comic'}[x.fmt]||'text');
   let unit=preview?(x.preview||0):(x.position?.unit||0), total=x.units||1, rev=x.rev, toc=[],original=false;
-  let font=Number(localStorage.getItem('reading-size'))||20, blocked=false, active=true;
+  let font=Number(localStorage.getItem('reading-size'))||19, blocked=false, active=true;
   let chapter=new AbortController(),firstText=0;
   let pdf,book,rendition,pending,seq=0,loaded=false,timeout,saveChain=Promise.resolve(),leaving=false;
   let current=preview?null:x.position;
@@ -33,7 +33,10 @@ export async function openReader(x,preview,api,warn,after) {
     <button id="restore-tools" class="quiet" aria-label="显示工具栏" hidden></button>
     <dialog id="type-dialog" aria-label="阅读排版"><div class="head"><h3>阅读排版</h3><button class="quiet dismiss">完成</button></div>
       <div class="type-row"><button class="secondary" id="smaller">缩小</button><output id="font-size"></output><button class="secondary" id="larger">放大</button></div>
-      <div class="type-row"><button id="night" class="secondary">切换明暗</button><button class="secondary" id="mode" hidden></button></div>
+      <div class="type-row" role="group" aria-label="纸色">
+        <button data-paper="auto" class="secondary">自动</button><button data-paper="no" class="secondary">浅色</button>
+        <button data-paper="yes" id="night" class="secondary">夜读</button></div>
+      <div class="type-row"><button class="secondary" id="typeface"></button><button class="secondary" id="mode" hidden></button></div>
       <p class="muted">轻点正文中间收起或显示工具栏。点书签图标保存位置，再从下方目录返回。</p>
     </dialog>
     <dialog id="translation" aria-label="翻译"><div class="head"><h3>翻译</h3><button class="quiet dismiss">关闭</button></div>
@@ -44,8 +47,26 @@ export async function openReader(x,preview,api,warn,after) {
     </dialog>`;
   const background=document.querySelectorAll('body > header, body > main, body > .top');
   background.forEach(el=>el.inert=true);
-  host.hidden=false;document.body.classList.add('reading');host.querySelector('strong').textContent=x.title;
-  host.classList.toggle('night',localStorage.getItem('reading-night')==='yes');
+  host.hidden=false;document.body.classList.add('reading');host.querySelector('strong').textContent=x.kind==='article'&&x.source?x.source:x.title;
+  const system=matchMedia('(prefers-color-scheme: dark)');
+  function paper(){
+    const preference=localStorage.getItem('reading-night')||'auto';
+    host.classList.toggle('night',preference==='auto'?system.matches:preference==='yes');
+    for(const btn of host.querySelectorAll('[data-paper]')){
+      btn.setAttribute('aria-pressed',String(btn.dataset.paper===preference))
+    }
+  }
+  system.addEventListener('change',paper,{signal});
+  for(const btn of host.querySelectorAll('[data-paper]')){
+    btn.onclick=()=>{localStorage.setItem('reading-night',btn.dataset.paper);paper()}
+  }
+  paper();
+  function fontFamily(){
+    const sans=localStorage.getItem('reading-face')==='sans';
+    host.classList.toggle('sans',sans);
+    $('#typeface').textContent=sans?'改用宋体':'改用黑体'
+  }
+  fontFamily();
   const sc=$('#scroll'), picker=$('#toc'), prev=$('#prev'),next=$('#next'),toggle=$('#mode');
   const tools=$('#type-dialog'),setPassage=enableTranslation(host,sc,api,path,warn);
   const places=readingPlaces(host,x,preview,api,warn,visit);
@@ -136,7 +157,8 @@ export async function openReader(x,preview,api,warn,after) {
             titlePage(data.text,x.title,toc[unit]))return display(firstText||x.preview);
         const content=document.createElement('article');content.id='prose';
         content.style.setProperty('--size',font+'px');
-        const h=document.createElement('h2');h.textContent=toc[unit];
+        const h=document.createElement('h2');h.textContent=x.kind==='article'?x.title:toc[unit]||x.title;
+        if(x.kind!=='article')h.className='chapter-heading';
         content.append(h);
         if(data.simplified){
           const change=document.createElement('button');
@@ -269,9 +291,11 @@ export async function openReader(x,preview,api,warn,after) {
     }else if(loaded)display(unit,fraction())
   }
   $('#smaller').onclick=()=>resize(-2);$('#larger').onclick=()=>resize(2);
-  $('#night').onclick=()=>{
-    host.classList.toggle('night');
-    localStorage.setItem('reading-night',host.classList.contains('night')?'yes':'no')
+  $('#typeface').onclick=()=>{
+    const anchor=current?.offset??fraction();
+    localStorage.setItem('reading-face',host.classList.contains('sans')?'serif':'sans');
+    fontFamily();
+    if(loaded&&mode==='text')sc.scrollTop=anchor*Math.max(0,sc.scrollHeight-sc.clientHeight)
   };
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()},{signal});
   window.addEventListener('pagehide',flush,{signal});

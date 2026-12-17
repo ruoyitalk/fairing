@@ -134,3 +134,54 @@ def test_home_recall_is_read_only_and_stops_at_position(monkeypatch):
     comic=dict(id='b',fmt='epub',position=position,image_pages=True)
     content.add_context(comic)
     assert 'recall' not in comic
+
+
+def test_home_passage_is_a_complete_literal_opening():
+    from reading import passages
+    phrase='爸爸把船票递给我，又把钱推了回来。'
+    title='码头的最后一班船'
+    end='直到最后一晚她才知道，灯塔里住着谁。'
+    text=('作者简介：请关注公众号，获取更多新书资讯。\n'+phrase+'“末班船从来都不卖票。”\n'+
+          '窗外的河水还没有结冰。'*48+end)
+    found=passages.choose(title,passages.opening(text))
+    assert found and found in text and end not in found and '公众号' not in found
+    assert found.endswith(('。','。”'))
+    assert not passages.choose(title,'版权所有，未经许可不得转载本书的内容。\n第一章 未完的一段话')
+    assert not passages.choose(title,'剧透，直到此时他才知道真正的凶手是谁。')
+    assert not passages.choose(title,'这是一句没有结束也没有句号的正文')
+    english='Every afternoon the baker walked to the harbor to meet his daughter.'
+    assert passages.choose(title,english)==english
+
+
+def test_home_cue_at_new_chapter_never_uses_unread_text(monkeypatch):
+    from reading import content
+    read='老周开了十七年的渡船，还没有落下过一个乘客。'
+    parts=[read,'还没读到的这一句不应该出现在提示里。']
+    monkeypatch.setattr(content.store,'one',lambda key:{})
+    monkeypatch.setattr(content,'text_unit',lambda row,n:dict(text=parts[n],toc=['一','二']))
+    item=dict(id='a',fmt='epub',position=dict(mode='text',unit=1,offset=0))
+    content.add_context(item)
+    assert item['recall']==read and item['chapterName']=='二'
+    item=dict(id='b',fmt='epub',position=dict(mode='text',unit=0,offset=0))
+    content.add_context(item)
+    assert 'recall' not in item
+
+
+def test_front_picture_requires_early_existing_landscape(monkeypatch):
+    from reading import passages
+    image=dict(id='a'*32,width=800,height=480,caption='',alt='',at=20)
+    monkeypatch.setattr(passages.illustrations,'lookup',lambda row:[
+        dict(image,width=250),dict(image,alt='扫码关注公众号'),dict(image,height=1500),image])
+    assert passages.picture({},19) is None
+    assert passages.picture({},20)==image
+
+
+def test_discovery_does_not_open_archives_or_listings(monkeypatch):
+    from reading import passages
+    def unexpected(*args):
+        pytest.fail('no book data should be loaded')
+    monkeypatch.setattr(passages.store,'one',unexpected)
+    rows=[dict(id='a',kind='book',fmt='epub',suggestible=True,archive='旧资料'),
+          dict(id='b',kind='book',fmt='listing',suggestible=False)]
+    passages.enrich(rows,['a','b'])
+    assert not any('passage' in x for x in rows)
