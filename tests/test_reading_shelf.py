@@ -118,3 +118,19 @@ def test_transfer_reports_only_known_totals(monkeypatch,headers,total):
     assert download.transfer('https://example.org/book',{'example.org'},io.BytesIO(),lambda:None,
         report=lambda *args:reports.append(args))==5
     assert reports==[(5,total,'bytes')]
+
+
+def test_home_recall_is_read_only_and_stops_at_position(monkeypatch):
+    from reading import content
+    text='上周她骑着车穿过雨里的长街，回头看见一盏灯。'*8+'后续情节'
+    monkeypatch.setattr(content.store,'one',lambda key:{})
+    monkeypatch.setattr(content,'text_unit',lambda row,n:dict(text=text,toc=['一','二']))
+    position=dict(mode='text',unit=1,offset=.5)
+    item=dict(id='a',fmt='epub',position=position.copy())
+    content.add_context(item)
+    assert item['chapterName']=='二' and 15<=len(item['recall'])<=94
+    assert text[:len(text)//2].endswith(item['recall'])
+    assert item['position']==position
+    comic=dict(id='b',fmt='epub',position=position,image_pages=True)
+    content.add_context(comic)
+    assert 'recall' not in comic

@@ -41,6 +41,10 @@ small,.eyebrow,.muted,.line,.more,.swap,.order-link{font-size:13px;color:var(--s
 .tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round}
 .front{display:grid;grid-template-columns:minmax(0,1fr);gap:30px}
 .resume,.row,.headline{width:100%;justify-content:start;text-align:start;gap:14px;min-width:0}
+.book-lead{border-inline-start:2px solid var(--rule);margin-top:14px;padding-inline-start:14px;min-width:0;overflow-wrap:anywhere}
+.book-lead .intro{font-size:16px;line-height:1.7;-webkit-line-clamp:3}
+.book-lead button{padding-inline:0;min-height:44px}
+.front>section{min-width:0}
 .resume{border-bottom:1px solid var(--rule);padding-bottom:22px}
 .resume>span:not(.binding):not(:last-child),.row-body{flex:1;min-width:0}
 .resume strong,.headline strong,.book-open strong,.type-cover,.row-body b{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}

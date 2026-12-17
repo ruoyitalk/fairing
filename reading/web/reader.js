@@ -16,7 +16,7 @@ async function dependency(src) {
 export async function openReader(x,preview,api,warn,after) {
   const host=$('#reader'), path='/works/'+x.id, prefix=base+'/api/v1'+path;
   let mode=x.image_pages?'comic':preview?'text':x.position?.mode||({pdf:'pdf',cbz:'comic'}[x.fmt]||'text');
-  let unit=preview?x.preview:(x.position?.unit||0), total=x.units||1, rev=x.rev, toc=[],original=false;
+  let unit=preview?(x.preview||0):(x.position?.unit||0), total=x.units||1, rev=x.rev, toc=[],original=false;
   let font=Number(localStorage.getItem('reading-size'))||20, blocked=false, active=true;
   let chapter=new AbortController(),firstText=0;
   let pdf,book,rendition,pending,seq=0,loaded=false,timeout,saveChain=Promise.resolve(),leaving=false;
@@ -125,7 +125,9 @@ export async function openReader(x,preview,api,warn,after) {
     sc.replaceChildren();sc.textContent='正在打开…';
     try {
       if(mode==='text'){
-        const data=await api(path+'/read?unit='+unit);
+        const warm=x.warm;
+        delete x.warm;
+        const data=(warm?.unit===i?await warm.pending:null) || await api(path+'/read?unit='+i);
         if(ticket!==seq||!active)return;
         const simple=data.simplified&&!original;
         firstText=data.firstText||0;

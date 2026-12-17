@@ -84,7 +84,9 @@ function row(x){
 }
 function resume(x){
   return `<button class="resume" data-do="read" data-id="${x.id}" title="${esc(x.title)}">
-    ${paper(x)?'':cover(x)}<span><small>${percent(x)}${credit(x)?' · '+esc(credit(x)):''}</small><strong>${title(x)}</strong></span>
+    ${paper(x)?'':cover(x)}<span><small>${percent(x)}${credit(x)?' · '+esc(credit(x)):''}</small><strong>${title(x)}</strong>
+    ${x.chapterName?'<small>'+esc(x.chapterName)+'</small>':''}
+    ${x.recall?'<span class="intro" dir="auto">…'+esc(x.recall)+'</span>':''}</span>
     <span aria-hidden="true">›</span></button>`
 }
 function article(x){
@@ -99,6 +101,15 @@ function article(x){
 const stories=data=>`<div class="stories">${data.map(article).join('')}</div>`;
 const narrow=matchMedia('(max-width: 600px)');
 narrow.addEventListener('change',()=>{if(page==='home')draw()});
+function highlight(books){
+  const lead=x=>[x.intro,x.excerpt].find(s=>s&&s!==x.title&&s.trim().length>=12);
+  const x=books.find(a=>a.ready&&lead(a))||books.find(lead);
+  if(!x)return '';
+  const sample=x.ready&&!x.image_pages&&['text','epub'].includes(x.fmt);
+  return `<div class="book-lead"><strong>${title(x)}</strong>
+    <span class="intro" dir="auto">${esc(lead(x).slice(0,145))}</span>
+    ${action(sample?'sample':x.ready?'read':'detail',sample?'试读一段':x.ready?'打开阅读':'查看版本',x.id,'quiet')}</div>`
+}
 function daily(){
   const front=frontPage(picks,ranked,round,narrow.matches?3:4,offers.filter(x=>!keyById(x.id)),today);
   const current=shelfRows(items).get('在读');
@@ -109,7 +120,7 @@ function daily(){
     ${current.length?`<section class="continue">${sub('继续读',current.length>1?link('/shelf?filter=在读','全部在读 · '+current.length):'')}${resume(current[0])}</section>`:''}
     ${arrivals.length?`<div class="arrivals">${link('/shelf?filter=想读',arrivals.length+arrivalText)}</div>`:''}
     <section class="featured">${sub('推荐书目',swap)}
-      ${front.books.length?covers(front.books,true):link('/search','找书和漫画')}</section>
+      ${front.books.length?covers(front.books,true)+highlight(front.books):link('/search','找书和漫画')}</section>
     <section class="front-news">${sub('文章',link('/articles','更多'))}
       ${front.articles.length?stories(front.articles.slice(0,3)):link('/articles','浏览文章')}</section>
   </div>`
@@ -446,6 +457,11 @@ async function openWork(id,preview=false,review=false){
   opening=true;
   const url=location.href;
   try{
+    // Fetch the last known text unit and current revision concurrently.
+    // A new position on another screen always wins. Never cache a whole book.
+    const unit=book.position?.unit;
+    const pending=!preview&&!review&&!book.finished&&book.position?.mode==='text'&&Number.isInteger(unit)
+      ?api('/works/'+id+'/read?unit='+unit).catch(()=>null):null;
     const place=preview?{}:await api('/works/'+id+'/place');
     if(location.href!==url)return;
     if(review&&!place.finished){await refresh();draw();panel.close();return warn('阅读状态已更新，请重新打开')}
@@ -459,7 +475,8 @@ async function openWork(id,preview=false,review=false){
     if(location.href!==url)return;
     panel.close();
     const before=window.scrollY;
-    await openReader({...book,...place,review,title:displayTitle(book)},preview,api,warn,async completed=>{
+    const warm=pending&&place.position?.mode==='text'&&place.position.unit===unit?{unit,pending}:null;
+    await openReader({...book,...place,review,warm,title:displayTitle(book)},preview,api,warn,async completed=>{
       try{
         await refresh();
         if(location.href!==url)return;

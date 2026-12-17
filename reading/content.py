@@ -62,6 +62,29 @@ def continue_reading():
     return {'item':None}
 
 
+def add_context(item):
+    """Short orientation cue, not a device-specific page number or a new position."""
+    p=item['position']
+    if p.get('mode')!='text' or item.get('image_pages') or item['fmt'] not in ('epub','text'):
+        return
+    try:
+        unit=int(p.get('unit',0))
+        data=text_unit(store.one(item['id']),unit)
+        text=data['text']
+        # Offsets are fractions of a reflowed chapter. Prefer words just
+        # behind the reader, not a synopsis of what happens next.
+        end=int(len(text)*max(0,min(1,float(p.get('offset') or 0))))
+        line=' '.join(text[max(0,end-94):end].split())
+        if len(line)>=15:
+            item['recall']=line
+        if len(data['toc'])>1:
+            item['chapterName']=data['toc'][unit][:64]
+    except (HTTPException,KeyError,ValueError,TypeError,IndexError,OverflowError,
+            OSError,BadZipFile,RuntimeError):
+        # A missing volume must not prevent loading the rest of the shelf.
+        return
+
+
 @api.get('/library')
 def library():
     items=store.catalogue()
@@ -72,6 +95,13 @@ def library():
     shelf.match_notices([x for x in items if x.get('notice') and x['want']],items)
     with store.db() as c:
         feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
+    # Only one bounded read for the current work. Never send the text to
+    # a model or store it in the reading journal.
+    recent=max((x for x in items if x.get('ready') and x.get('position') and
+                not x.get('finished') and x.get('archive')!='验收样例'),
+               key=lambda x:x.get('touched') or 0,default=None)
+    if recent:
+        add_context(recent)
     for item in items:
         item['excerpt']=item['excerpt'][:145]
     weekly=edition(day)
