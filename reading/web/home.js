@@ -83,10 +83,11 @@ function row(x){
     ${paper(x)?'':cover(x)}<span class="row-body"><b>${title(x)}</b><small>${x.position?percent(x)+' · ':''}${info(x)}</small></span></button>`
 }
 function resume(x){
+  const cue=x.recall?'…'+x.recall:(!x.position?.offset?x.intro||x.excerpt:'');
   return `<button class="resume" data-do="read" data-id="${x.id}" title="${esc(x.title)}">
     ${paper(x)?'':cover(x)}<span><small>${percent(x)}${credit(x)?' · '+esc(credit(x)):''}</small><strong>${title(x)}</strong>
     ${x.chapterName?'<small>'+esc(x.chapterName)+'</small>':''}
-    ${x.recall?'<span class="intro" dir="auto">…'+esc(x.recall)+'</span>':''}</span>
+    ${cue?'<span class="intro" dir="auto">'+esc(cue)+'</span>':''}</span>
     <span aria-hidden="true">›</span></button>`
 }
 function article(x){
@@ -117,7 +118,7 @@ function daily(){
   const arrivalText=arrivals.some(x=>x.options)?' 本想读的书有同名版本，去核对':' 本想读的书有了可读版本';
   const swap=front.canRotate?action('rotate','换一组','','quiet swap'):'';
   return `<h1 class="sr-only">阅读</h1><div class="front">
-    ${current.length?`<section class="continue">${sub('继续读',current.length>1?link('/shelf?filter=在读','全部在读 · '+current.length):'')}${resume(current[0])}</section>`:''}
+    ${current.length?`<section class="continue">${sub('继续读',current.length>1?link('/shelf?filter=在读','全部在读 · '+current.length):'')}<div class="recent-work">${current.slice(0,3).map(resume).join('')}</div></section>`:''}
     ${arrivals.length?`<div class="arrivals">${link('/shelf?filter=想读',arrivals.length+arrivalText)}</div>`:''}
     <section class="featured">${sub('推荐书目',swap)}
       ${front.books.length?covers(front.books,true)+highlight(front.books):link('/search','找书和漫画')}</section>

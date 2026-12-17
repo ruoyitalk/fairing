@@ -95,13 +95,12 @@ def library():
     shelf.match_notices([x for x in items if x.get('notice') and x['want']],items)
     with store.db() as c:
         feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
-    # Only one bounded read for the current work. Never send the text to
-    # a model or store it in the reading journal.
-    recent=max((x for x in items if x.get('ready') and x.get('position') and
-                not x.get('finished') and x.get('archive')!='验收样例'),
-               key=lambda x:x.get('touched') or 0,default=None)
-    if recent:
-        add_context(recent)
+    # Keep orientation cues local and bounded to the visible resume strip.
+    recent=sorted((x for x in items if x.get('ready') and x.get('position') and
+                   not x.get('finished') and x.get('archive')!='验收样例'),
+                  key=lambda x:x.get('touched') or 0,reverse=True)
+    for current in recent[:3]:
+        add_context(current)
     for item in items:
         item['excerpt']=item['excerpt'][:145]
     weekly=edition(day)

@@ -45,6 +45,10 @@ small,.eyebrow,.muted,.line,.more,.swap,.order-link{font-size:13px;color:var(--s
 .book-lead .intro{font-size:16px;line-height:1.7;-webkit-line-clamp:3}
 .book-lead button{padding-inline:0;min-height:44px}
 .front>section{min-width:0}
+.recent-work{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:thin}
+.recent-work .resume{flex:0 0 min(90%,420px);scroll-snap-align:start;align-items:center}
+.recent-work .resume:only-child{flex-basis:100%}
+.recent-work .resume strong{font-weight:600}
 .resume{border-bottom:1px solid var(--rule);padding-bottom:22px}
 .resume>span:not(.binding):not(:last-child),.row-body{flex:1;min-width:0}
 .resume strong,.headline strong,.book-open strong,.type-cover,.row-body b{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
