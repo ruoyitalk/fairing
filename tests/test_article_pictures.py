@@ -212,7 +212,10 @@ def test_finish_is_explicit_and_reversible_across_devices(instance):
     assert change(dict(position=placed,rev=0))==1
     assert change(dict(feedback='没兴趣'))==1
     a.post(path+'/bookmarks',json={'action':'add','id':'d'*32,'position':placed}).raise_for_status()
-    assert b.get('/api/v1/continue').json()['item']['id']==key
+    # A reader at 100% no longer needs a shortcut. Finishing is still explicit.
+    assert b.get('/api/v1/continue').json()['item'] is None
+    at_end=b.get(path+'/place').json()
+    assert at_end['position']==placed and not at_end['finished'] and len(at_end['bookmarks'])==1
     assert change(dict(rev=1,action='finish'))==2
     assert b.get('/api/v1/continue').json()['item'] is None
     assert b.post(path+'/state',json=dict(rev=1,position=placed)).status_code==409
@@ -223,6 +226,7 @@ def test_finish_is_explicit_and_reversible_across_devices(instance):
     assert change(dict(rev=4,action='restart'))==5
     current=b.get(path+'/place').json()
     assert not current['finished'] and current['position']['percent']==0
+    assert b.get('/api/v1/continue').json()['item']['id']==key
     assert len(current['bookmarks'])==1
     assert change(dict(rev=5,action='unread'))==6
     assert b.get(path+'/place').json()['position'] is None
