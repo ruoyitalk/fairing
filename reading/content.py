@@ -47,6 +47,8 @@ def continue_reading():
                            s.feedback, s.position, s.favorite
                            FROM state s JOIN works w ON w.id=s.work
                            WHERE w.active=1 AND s.finished=0 AND s.position != ''
+                             AND NOT EXISTS(SELECT 1 FROM reading_resume_hidden h
+                                            WHERE h.work=s.work AND h.rev=s.rev)
                              AND w.fmt IN ('epub','pdf','cbz','text')
                            ORDER BY s.touched DESC, w.id""")
         for row in rows:
@@ -55,8 +57,8 @@ def continue_reading():
                 continue
             try:
                 percent=json.loads(item['position'])['percent']
-                if 0 <= percent <= 100:
-                    return {'item':{'id':item['id'],'title':item['title'],'percent':round(percent)}}
+                if 0 <= percent < 100:
+                    return {'item':{'id':item['id'],'title':item['title'],'percent':min(99,round(percent))}}
             except (ValueError, TypeError, KeyError):
                 continue
     return {'item':None}
@@ -95,9 +97,14 @@ def library():
     shelf.match_notices([x for x in items if x.get('notice') and x['want']],items)
     with store.db() as c:
         feeds=[dict(x) for x in c.execute("SELECT * FROM sources ORDER BY source")]
+        hidden=dict(c.execute("SELECT work,rev FROM reading_resume_hidden"))
+    for x in items:
+        if x.get("id") in hidden and hidden[x["id"]]==x.get("rev"):
+            x["resumeHidden"]=True
     # Keep orientation cues local and bounded to the visible resume strip.
     recent=sorted((x for x in items if x.get('ready') and x.get('position') and
-                   not x.get('finished') and x.get('archive')!='验收样例'),
+                   not x.get('finished') and not x.get('resumeHidden') and
+                   (x['position'].get('percent') or 0)<100 and x.get('archive')!='验收样例'),
                   key=lambda x:x.get('touched') or 0,reverse=True)
     for current in recent[:3]:
         add_context(current)
@@ -225,7 +232,7 @@ def bookmark(key:str,change:BookmarkChange):
 
 
 class Mark(BaseModel):
-    action:Literal['finish','undo','restart','unread']|None=None
+    action:Literal['finish','undo','restart','unread','hideResume','showResume']|None=None
     favorite:bool|None=None
     want:bool|None=None
     finished:bool|None=None
@@ -240,7 +247,10 @@ def state(key:str,mark:Mark):
         if mark.action is not None:
             if set(fields)!={'action','rev'}:
                 raise ValueError()
-            rev=shelf.reading_action(key,mark.action,mark.rev)
+            if mark.action in ('hideResume','showResume'):
+                rev=bookmarks.resume_visibility(key,mark.rev,mark.action=='hideResume')
+            else:
+                rev=shelf.reading_action(key,mark.action,mark.rev)
         elif mark.finished is not None and 'position' in mark.model_fields_set:
             # A phone can finish (or restart) after turning pages offline.
             # Acknowledge the whole local state in one revision, including

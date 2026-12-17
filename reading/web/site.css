@@ -46,8 +46,12 @@ small,.eyebrow,.muted,.line,.more,.swap,.order-link{font-size:13px;color:var(--s
 .book-lead button{padding-inline:0;min-height:44px}
 .front>section{min-width:0}
 .recent-work{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:thin}
-.recent-work .resume{flex:0 0 min(90%,420px);scroll-snap-align:start;align-items:center}
-.recent-work .resume:only-child{flex-basis:100%}
+.recent-work .resume-tile{flex:0 0 min(90%,420px);min-width:0;scroll-snap-align:start;display:flex;align-items:flex-start;border-bottom:1px solid var(--rule)}
+.resume-tile .resume{flex:1;min-width:0;align-items:center;border:0}
+.resume-tile .resume>span:last-child{display:none}
+.resume-tile .remove-resume{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:transparent;font:22px/1 system-ui;color:var(--soft)}
+.resume-tile .remove-resume:hover{color:inherit}
+.recent-work .resume-tile:only-child{flex-basis:100%}
 .recent-work .resume strong{font-weight:600}
 .resume{border-bottom:1px solid var(--rule);padding-bottom:22px}
 .resume>span:not(.binding):not(:last-child),.row-body{flex:1;min-width:0}

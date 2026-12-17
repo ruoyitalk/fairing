@@ -106,3 +106,43 @@ def test_continue_keeps_deliberately_opened_archives_after_feedback(instance):
     assert client.get('/api/v1/continue').json()['item']['id']==key
     store.save(key,{'feedback':'', 'finished':True})
     assert client.get('/api/v1/continue').json()=={'item':None}
+
+
+def test_hide_continue_is_scoped_to_position_and_keeps_pins(instance):
+    from reading import store
+    from tests.test_reading import browser
+    client=browser(instance)
+    key=next(x['id'] for x in store.catalogue() if x['fmt']=='epub')
+    path='/api/v1/works/'+key
+    def change(**fields):
+        return client.post(path+'/state',json=fields)
+    def resume():
+        return client.get('/api/v1/continue').json()['item']
+    def library_row():
+        return next(x for x in client.get('/api/v1/library').json()['items'] if x['id']==key)
+    assert change(action='hideResume',rev=0).status_code==400
+    position=dict(mode='text',unit=0,offset=.25,percent=12.5,cfi='')
+    assert change(rev=0,position=position).json()=={'rev':1}
+    assert change(feedback='没兴趣').status_code==200
+    assert resume()['id']==key
+    assert client.post(path+'/bookmarks',json=dict(action='add',id='c'*32,position=position)).status_code==200
+    before=client.get(path+'/place').json()
+    assert before['bookmarks']
+    assert change(action='hideResume',rev=1).json()=={'rev':1}
+    assert change(action='hideResume',rev=1).status_code==200
+    assert client.get(path+'/place').json()==dict(before,resumeHidden=True)
+    assert resume() is None
+    hidden=library_row()
+    assert hidden['resumeHidden'] and not hidden['finished'] and hidden['feedback']=='没兴趣'
+    assert change(action='showResume',rev=1).status_code==200
+    assert resume()['id']==key
+    assert change(action='hideResume',rev=1).status_code==200
+    assert change(rev=1,position=dict(position,offset=.75,percent=37.5)).json()=={'rev':2}
+    assert change(action='hideResume',rev=1).status_code==409
+    assert resume()['id']==key and not library_row().get('resumeHidden')
+    assert change(rev=2,position=dict(position,unit=1,offset=1,percent=100)).status_code==200
+    assert resume() is None
+    assert not library_row()['finished']
+    assert change(action='finish',rev=3).status_code==200
+    assert library_row()['finished']
+    assert client.get(path+'/place').json()['bookmarks']==before['bookmarks']

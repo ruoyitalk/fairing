@@ -41,3 +41,13 @@ test('full translation retains Unicode text, including whitespace and paragraph 
   assert.ok(titlePage('第一卷\n\n某某著','某某','封面'));
   assert.ok(!titlePage('到家时，母亲正在厨房做饭。','家','第一章'))
 });
+
+test('continue excludes a hidden card and a precise end without changing shelf history',async()=>{
+  const {resumeRows}=await import('../reading/web/routes.js');
+  const row={ready:true,kind:'book',position:{percent:20},id:'a',feedback:'没兴趣'};
+  const all=[row,{...row,id:'b',resumeHidden:true},{...row,id:'c',position:{percent:100}},
+    {...row,id:'d',finished:true},{...row,id:'e',position:{percent:99.99}}];
+  assert.deepEqual(resumeRows(all).map(x=>x.id),['a','e']);
+  assert.deepEqual(shelfRows(all).get('在读').map(x=>x.id),['a','b','c','e']);
+  assert.deepEqual(shelfRows(all).get('读完').map(x=>x.id),['d'])
+});

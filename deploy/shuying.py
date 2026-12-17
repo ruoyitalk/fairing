@@ -55,11 +55,11 @@ def snapshot(data, target, *, compare_rows=False):
 def saved_rows(conn):
     """Compare the entire original index, progress, jobs and prior pins on the isolated copy."""
     result = {}
-    for table in ('files','state','reading_requests','reading_bookmarks'):
+    for table in ('files','state','reading_requests','reading_bookmarks','reading_resume_hidden'):
         digest = hashlib.sha256()
         exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
         # The first release with bookmarks adds an empty table to existing libraries.
-        if table != 'reading_bookmarks' or exists:
+        if table not in ('reading_bookmarks','reading_resume_hidden') or exists:
             for row in conn.execute('SELECT * FROM '+table+' ORDER BY rowid'):
                 digest.update(repr(row).encode('utf-8') + b'\n')
         result[table] = digest.digest()

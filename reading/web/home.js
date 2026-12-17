@@ -1,6 +1,6 @@
 import {openReader} from './reader.js';
 import {weeklyPage,mountWeek} from './week.js';
-import {base,localPath,readerURL,pages,readerPath,restorePath,frontPage,slicePage,displayTitle,shelfRows} from './routes.js';
+import {base,localPath,readerURL,pages,readerPath,restorePath,frontPage,slicePage,displayTitle,shelfRows,resumeRows} from './routes.js';
 import {views as directories,origins,bookSource,isbnCategories,mainlandCategories,viewFor,viewStatus,noticeLine,noticeAction,arrivalList,catalogueArgs} from './market.js';
 let weekly, offers=[], catalogue={}, market={};
 const $=s=>document.querySelector(s), root=$('#app'), panel=$('#panel');
@@ -84,11 +84,13 @@ function row(x){
 }
 function resume(x){
   const cue=x.recall?'…'+x.recall:(!x.position?.offset?x.intro||x.excerpt:'');
-  return `<button class="resume" data-do="read" data-id="${x.id}" title="${esc(x.title)}">
+  return `<div class="resume-tile"><button class="resume" data-do="read" data-id="${x.id}" title="${esc(x.title)}">
     ${paper(x)?'':cover(x)}<span><small>${percent(x)}${credit(x)?' · '+esc(credit(x)):''}</small><strong>${title(x)}</strong>
     ${x.chapterName?'<small>'+esc(x.chapterName)+'</small>':''}
     ${cue?'<span class="intro" dir="auto">'+esc(cue)+'</span>':''}</span>
-    <span aria-hidden="true">›</span></button>`
+    <span aria-hidden="true">›</span></button>
+    <button type="button" class="remove-resume" data-do="hideResume" data-id="${x.id}"
+      aria-label="从继续读移除《${title(x)}》" title="从继续读移除，保留进度">×</button></div>`
 }
 function article(x){
   const date=x.day&&x.day!==today?' · '+x.day.replaceAll('-','.') : '';
@@ -113,7 +115,7 @@ function highlight(books){
 }
 function daily(){
   const front=frontPage(picks,ranked,round,narrow.matches?3:4,offers.filter(x=>!keyById(x.id)),today);
-  const current=shelfRows(items).get('在读');
+  const current=resumeRows(items);
   const arrivals=arrivalList(items,requests);
   const arrivalText=arrivals.some(x=>x.options)?' 本想读的书有同名版本，去核对':' 本想读的书有了可读版本';
   const swap=front.canRotate?action('rotate','换一组','','quiet swap'):'';
@@ -450,6 +452,12 @@ async function changeProgress(id,action,rev){
 function finishedNotice(id,rev){
   warn('已放入读完记录',()=>changeProgress(id,'undo',rev))
 }
+async function setResume(id,rev,hidden){
+  await api('/works/'+id+'/state',{action:hidden?'hideResume':'showResume',rev});
+  await refresh();draw();
+  if(hidden)warn('已从继续读移除，书架保留进度',()=>setResume(id,rev,false));
+  else warn('已恢复到继续读')
+}
 let opening=false;
 async function openWork(id,preview=false,review=false){
   if(opening||!$('#reader').hidden)return;
@@ -465,6 +473,10 @@ async function openWork(id,preview=false,review=false){
       ?api('/works/'+id+'/read?unit='+unit).catch(()=>null):null;
     const place=preview?{}:await api('/works/'+id+'/place');
     if(location.href!==url)return;
+    if(!preview&&!review&&place.resumeHidden&&!place.finished){
+      await api('/works/'+id+'/state',{action:'showResume',rev:place.rev});
+      place.resumeHidden=false
+    }
     if(review&&!place.finished){await refresh();draw();panel.close();return warn('阅读状态已更新，请重新打开')}
     if(!preview&&!review&&place.finished){
       if(!book.finished||!panel.open||!panel.querySelector('[data-do="read"]')){
@@ -535,6 +547,7 @@ async function handle(el){
   if(op==='close')return panel.close();
   if(op==='options')return modal('更多',$('#options').innerHTML);
   if(op==='sources')return modal('内容来源',sourceList());
+  if(op==='hideResume')return setResume(id,x.rev||0,true);
   if(op==='detail')return detail(x);
   if(op==='import')return $('#pick').click();
   if(op==='filter')return visit(pageLink(1,id,'全部'));

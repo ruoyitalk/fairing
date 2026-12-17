@@ -69,6 +69,10 @@ function spread(rows,credit){
   }
   return first.concat(others)
 }
+export function resumeRows(items){
+  return shelfRows(items).get('在读').filter(x=>!x.resumeHidden && (x.position.percent??0)<100)
+}
+
 export function shelfRows(items){
   const recent=(a,b)=>(b.touched||0)-(a.touched||0);
   const real=items.filter(x=>x.archive!=='验收样例');

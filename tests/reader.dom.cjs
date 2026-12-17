@@ -212,3 +212,32 @@ test('full article keeps local images in position, then finish, undo and reread 
   assert.equal(place?.percent,0);
   assert(!calls.some(p=>/translation|summary|acquire/.test(p)));
 });
+
+test('continue has a distinct remove button, undo keeps the same place',async t=>{
+  const $=environment(t);
+  history.replaceState({},'',base+'/');
+  let hidden=false;
+  const writes=[];
+  globalThis.fetch=async(url,opts)=>{
+    const route=url.slice((base+'/api/v1').length);
+    if(route==='/library')return Response.json({picks:[],items:[{...book,resumeHidden:hidden},
+      {...book,id:'b'.repeat(32),position:{...position,percent:100}}],today:'2026-12-12',sources:[]});
+    if(route==='/requests')return Response.json({requests:[]});
+    if(route===work+'/state'){
+      const data=JSON.parse(opts.body);
+      writes.push(data);
+      hidden=data.action==='hideResume';
+      return Response.json({rev:5})
+    }
+    throw Error('unexpected read or write')
+  };
+  await import('../reading/web/home.js?continue-hide');
+  await until(()=>$('.remove-resume'));
+  assert.equal(document.querySelectorAll('.resume-tile').length,1);
+  assert.equal($('.remove-resume').parentElement.tagName,'DIV');
+  $('.remove-resume').click();
+  await until(()=>!$('.continue') && $('#toast button'));
+  $('#toast button').click();
+  await until(()=>$('.continue'));
+  assert.deepEqual(writes,[{action:'hideResume',rev:5},{action:'showResume',rev:5}])
+});
