@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, Response
 
 from pydantic import BaseModel, Field
 
-from . import bookmarks, store, sources, orders, catalogue, translation, shelf, market, guide
+from . import ratings, bookmarks, store, sources, orders, catalogue, translation, shelf, market, guide
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import recommend, local_history
@@ -39,6 +39,7 @@ ASSETS=asset_base(PUBLIC)
 PAGE=(PUBLIC/'index.html').read_text(encoding='utf-8').replace('/static/',ASSETS+'/')
 
 api=APIRouter(prefix='/api/v1')
+api.include_router(ratings.api)
 
 @api.get('/continue')
 def continue_reading():

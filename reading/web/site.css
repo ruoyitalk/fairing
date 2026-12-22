@@ -392,3 +392,13 @@ button.result-name{display:inline;text-align:left;min-height:32px;font-weight:60
  .front .suggestion-open{gap:14px}
  .snippet-text{font-size:15px}
 }
+
+.reading-more summary,.reading-choices summary,.review-entry {min-height:44px;line-height:44px;cursor:pointer}
+#panel .review-entry,#panel .sync-rating {color:var(--accent);min-height:44px}
+.reading-choices {margin-top:8px}
+.book-rating {display:grid;gap:12px;clear:both}
+.book-rating textarea {color:inherit;background:var(--paper);border:1px solid var(--rule);padding:12px;font:inherit;border-radius:12px;resize:vertical;width:100%}
+.rating-stars {display:flex;flex-wrap:wrap;align-items:center}
+.rating-stars button.quiet {min-height:44px;min-width:44px}
+.rating-stars button[aria-pressed] {font-size:29px;color:#ffce76}
+.rating-stars small,.rating-stars button:last-child {font-size:13px;color:var(--soft)}

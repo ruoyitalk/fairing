@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="/cinema/mast.css">
 <link rel="stylesheet" href="/cinema/reading/static/site.css">
 <link rel="stylesheet" href="/cinema/reading/static/lab.css">
+<link rel="stylesheet" href="/cinema/douban.css">
+<script defer src="/cinema/douban.js"></script>
 <script type="module" src="/cinema/reading/static/home.js"></script>
 </head>
 <body>
@@ -43,6 +45,7 @@
   </div>
 </template>
 <main id="app"><p class="empty">正在加载…</p></main>
+<dialog id="sync-douban" aria-label="豆瓣同步"></dialog>
 <dialog id="panel" aria-label="内容详情"></dialog>
 <section id="reader" hidden aria-label="阅读器"></section>
 <div role="status" id="toast" hidden></div>

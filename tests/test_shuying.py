@@ -146,3 +146,35 @@ def test_hide_continue_is_scoped_to_position_and_keeps_pins(instance):
     assert change(action='finish',rev=3).status_code==200
     assert library_row()['finished']
     assert client.get(path+'/place').json()['bookmarks']==before['bookmarks']
+
+
+def test_book_rating_and_sync_are_atomic(instance):
+    from reading import store
+    with TestClient(instance) as client:
+        books = [b for b in store.catalogue() if b['kind'] in ('book','comic')]
+        key = next(b['id'] for b in books if b['fmt']=='epub')
+        other = next(b['id'] for b in books if b['id']!=key)
+        path = '/api/v1/works/'+key
+        record = path+'/rating'
+        start = client.get(record).json()
+        assert not start['subject'] and not start['local']['stars']
+        point = dict(mode='text',unit=1,offset=.25,percent=63)
+        store.save(key,dict(position=point,rev=0,favorite=True,feedback='喜欢'))
+        before = client.get(record).json()
+        data = dict(stamp=start['stamp'],stars=4,review='保留')
+        assert client.post(record,json=data).status_code==409
+        data['stamp']=before['stamp']
+        assert client.post(record,json=dict(data,subject='12345')).status_code==422
+        rated=client.post(record,json=data).json()
+        assert rated['local']['seen'] and rated['local']['stars']==4
+        incoming=dict(stamp=rated['stamp'],stars=0,review='保留',subject='12345',status='collect',bindOnly=False)
+        assert client.post(path+'/douban',json=incoming).status_code==409
+        incoming['stars']=5
+        saved=client.post(path+'/douban',json=incoming).json()
+        assert saved['subject']=='12345' and saved['local']['stars']==5
+        assert client.post(path+'/douban',json=incoming).status_code==409
+        assert client.get('/api/v1/works/'+other+'/rating?subject=12345').status_code==409
+        row=next(x for x in store.catalogue() if x['id']==key)
+        assert row['position']==point and row['favorite'] and row['feedback']=='喜欢' and row['finished']
+        assert client.post(record,json=dict(stamp=saved['stamp'],stars=0,review='保留')).json()['local']['seen']
+        assert client.get('/api/v1/works/missing/rating').status_code==404

@@ -420,6 +420,58 @@ function previewBook(x){
     ${x.requestable&&!version&&!x.readable?action('order-work','请求自动下载',x.id,'secondary'):''}</div>
     ${creditLink}`)
 }
+async function bookRating(x){
+  const path='/works/'+encodeURIComponent(x.id)+'/rating';
+  const previous=panel.firstElementChild;
+  let entry=await api(path);
+  if(!panel.open||previous!==panel.firstElementChild)return;
+  modal('我的评价',`<h2>${title(x)}</h2><div class="book-rating">
+    <div class="rating-stars" role="group" aria-label="我的评分"></div>
+    <textarea rows="3" maxlength="500" aria-label="我的短评" placeholder="写一句短评，默认仅保存在书影"></textarea>
+    <button class="save-rating">保存评价</button>
+    <button class="quiet sync-rating">豆瓣读书同步</button></div>`);
+  const box=panel.querySelector('.book-rating'), row=box.querySelector('.rating-stars');
+  const note=box.querySelector('textarea'), save=box.querySelector('.save-rating'), sync=box.querySelector('.sync-rating');
+  let stars=entry.local.stars;
+  note.value=entry.local.review;
+  function paint(){
+    row.replaceChildren();
+    for(let i=1;i<=5;i++){
+      const b=document.createElement('button');
+      b.textContent=i<=stars?'★':'☆';b.className='quiet';
+      b.setAttribute('aria-label','评 '+i+' 星');b.setAttribute('aria-pressed',String(i===stars));
+      b.onclick=()=>{stars=i;paint()};row.append(b);
+    }
+    const clear=document.createElement(stars?'button':'small');
+    clear.textContent=stars?'清除评分':'评分即读过';clear.className='quiet';
+    if(stars)clear.onclick=()=>{stars=0;paint()};
+    row.append(clear);
+    save.hidden=stars===entry.local.stars&&note.value===entry.local.review;
+    sync.disabled=!save.hidden;
+  }
+  note.oninput=paint;paint();
+  save.onclick=async()=>{
+    for(const e of box.querySelectorAll('button,textarea'))e.disabled=true;
+    try{
+      entry=await api(path,{stamp:entry.stamp,stars,review:note.value});
+      if(box.isConnected)warn('已保存');
+      await refresh();draw();
+    }catch(error){if(box.isConnected)warn(error.message)}
+    finally{note.disabled=false;save.disabled=false;paint()}
+  };
+  sync.onclick=()=>{
+    if(!window.openDouban)return warn('请刷新后再打开豆瓣同步');
+    window.openDouban({key:'book:'+x.id,title:x.title,author:x.author},async()=>{
+      try{
+        entry=await api(path);
+        if(box.isConnected){
+          stars=entry.local.stars;note.value=entry.local.review;paint();warn('已核对同步结果');
+        }
+        await refresh();draw();
+      }catch{if(box.isConnected)warn('请重新打开书籍核对结果')}
+    })
+  }
+}
 function detail(x){
   if(x.notice)return previewBook(x);
   const feedback=['喜欢','有收获','不感兴趣','太啰嗦','不喜欢文风'];
@@ -429,11 +481,14 @@ function detail(x){
     <p class="summary">${esc(x.intro||x.excerpt||(x.fmt==='pdf'?'PDF 原文件，可直接翻页阅读。':x.image_pages?'图版书，可直接翻页。':x.fmt==='wanted'?'只有书目信息。可以提交找书请求，找到后才会入库。':!x.ready?'获取成功后，正文会出现在书架上。':''))}</p>
     <div class="actions">${x.ready&&x.finished?action('review','翻看',x.id,''):''}${x.ready?action('read',readLabel(x),x.id,x.finished?'secondary':''):keyById(x.id)?link('/requests','查看下载'):action('order-work',x.edition?'下载到书架':'请求获取',x.id,'')}
     ${x.fmt==='epub'?action('sample',x.image_pages?'试读图版':'试读一节',x.id):''}</div>
+    ${['book','comic'].includes(x.kind)&&!x.edition?action('book-rating','我的评价与豆瓣',x.id,'quiet review-entry'):''}
+    <details class="reading-more"><summary>更多</summary>
     <div class="actions meta-actions">${action('want',x.want?'取消想读':'想读',x.id,'quiet')}${action('favorite',x.favorite?'已收藏':'收藏',x.id,'quiet')}
     ${x.ready?action('finished',x.finished?'撤销读完':'标为读完',x.id,'quiet'):''}
     ${x.ready&&x.position&&!x.finished?action('unread','移回未读',x.id,'quiet'):''}</div>
     ${full}
-    <hr><div class="actions opinions">${feedback.map((v,i)=>action('rate'+i,v,x.id,'quiet'+(x.feedback===ratings[i]?' chosen':''))).join('')}</div>
+    <details class="reading-choices"><summary>推荐偏好</summary>
+    <div class="actions opinions">${feedback.map((v,i)=>action('rate'+i,v,x.id,'quiet'+(x.feedback===ratings[i]?' chosen':''))).join('')}</div></details></details>
     <hr><small>${esc(x.source)}　${esc(x.day)}　${source}</small>`)
 }
 const ratings=['喜欢','收获','没兴趣','太啰嗦','不喜欢文风'];
@@ -570,6 +625,7 @@ async function handle(el){
   if(op==='sources')return modal('内容来源',sourceList());
   if(op==='hideResume')return setResume(id,x.rev||0,true);
   if(op==='detail')return detail(x);
+  if(op==='book-rating')return bookRating(x);
   if(op==='import')return $('#pick').click();
   if(op==='filter')return visit(pageLink(1,id,'全部'));
   if(op==='topic')return visit(pageLink(1,'全部',id==='推荐'?'全部':id));

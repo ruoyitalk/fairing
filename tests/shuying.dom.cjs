@@ -18,12 +18,16 @@ test('the shelf, search and article views keep the shared address and one progre
     sessionStorage:w.sessionStorage,matchMedia:()=>({matches:false,addEventListener(){}})});
   const calls=[];
   const id='f'.repeat(32);
-  let catalogue=[];
+  let catalogue=[],rating={stamp:'version',local:{stars:0,review:''}};
   globalThis.fetch=async (url,opts)=>{
     calls.push([url,opts]);
     if(url===base+'/api/v1/library')return Response.json({picks:[id],items:[
       {id,kind:'book',fmt:'epub',title:'远岛',ready:true,author:'方明',favorite:true,cover:true}
     ],sources:[],today:'2026-12-01',market:{}});
+    if(url===base+'/api/v1/works/'+id+'/rating'){
+      if(opts.method==='POST')rating.local=JSON.parse(opts.body);
+      return Response.json(rating)
+    }
     if(url===base+'/api/v1/requests')return Response.json({requests:[]});
     if(url===base+'/api/v1/catalogue')return Response.json({results:catalogue,more:false});
     throw Error('Unexpected route '+url);
@@ -79,6 +83,22 @@ test('the shelf, search and article views keep the shared address and one progre
     w.document.querySelector('.masthead nav a[href="'+base+route+'"]').click();
     await wait();
     assert.equal(w.location.pathname,base+route);
+    if(route==='/shelf'){
+      button('detail').click();await wait();
+      const panel=w.document.querySelector('#panel');
+      assert.equal(panel.querySelector('.reading-more').open,false);
+      assert.equal(panel.querySelectorAll('.reading-choices .opinions button').length,5);
+      button('book-rating').click();await wait();await wait();
+      panel.querySelector('[aria-label="评 4 星"]').click();
+      assert.ok(panel.querySelector('.sync-rating').disabled);
+      panel.querySelector('.save-rating').click();await wait();await wait();
+      assert.equal(rating.local.stars,4);assert.equal(rating.local.stamp,'version');
+      let opened;
+      w.openDouban=work=>{opened=work};
+      panel.querySelector('.sync-rating').click();
+      assert.equal(opened.key,'book:'+id);
+      panel.querySelector('[data-do=close]').click();
+    }
     assert.equal(w.document.querySelectorAll('#mast [aria-current=page]').length,1);
     assert.equal(w.document.querySelector('#mast [aria-current=page]').pathname,base+'/');
     assert.equal(w.document.querySelector('.masthead nav [aria-current=page]').pathname,base+route);
