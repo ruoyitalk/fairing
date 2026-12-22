@@ -90,13 +90,10 @@ test('the shelf, search and article views keep the shared address and one progre
       assert.equal(panel.querySelectorAll('.reading-choices .opinions button').length,5);
       button('book-rating').click();await wait();await wait();
       panel.querySelector('[aria-label="评 4 星"]').click();
-      assert.ok(panel.querySelector('.sync-rating').disabled);
+      assert.equal(panel.querySelector('.sync-rating'),null);
       panel.querySelector('.save-rating').click();await wait();await wait();
       assert.equal(rating.local.stars,4);assert.equal(rating.local.stamp,'version');
-      let opened;
-      w.openDouban=work=>{opened=work};
-      panel.querySelector('.sync-rating').click();
-      assert.equal(opened.key,'book:'+id);
+      assert.doesNotMatch(panel.textContent,/豆瓣|同步/);
       panel.querySelector('[data-do=close]').click();
     }
     assert.equal(w.document.querySelectorAll('#mast [aria-current=page]').length,1);

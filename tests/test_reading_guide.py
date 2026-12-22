@@ -96,7 +96,7 @@ def test_asset_paths_bind_all_imports_and_icons_to_one_release(instance,tmp_path
         doc=BeautifulSoup(res.text,'html.parser')
         urls=[x.get('src') or x.get('href') for x in doc.select('head script,head link')]
         # The shared header assets and Douban dialog are stamped with the web revision by the Go gateway.
-        shared = {'/cinema/logo.svg','/cinema/mast.css','/cinema/douban.css','/cinema/douban.js'}
+        shared = {'/cinema/logo.svg','/cinema/mast.css'}
         assert shared.issubset(urls)
         local = [url for url in urls if url not in shared]
         assert local and all(url.startswith('/cinema/reading'+ASSETS+'/') and

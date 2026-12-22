@@ -41,6 +41,20 @@ PAGE=(PUBLIC/'index.html').read_text(encoding='utf-8').replace('/static/',ASSETS
 api=APIRouter(prefix='/api/v1')
 api.include_router(ratings.api)
 
+# Only the household gateway may enumerate editions for Settings. This
+# internal route is not included in the public reader allowlist.
+@api.get('/douban-items')
+def douban_items():
+    with store.db() as db:
+        return [dict(key='book:'+r['id'],title=r['title'],detail=r['author'] or '',
+                     linked=bool(r['subject']),recent=r['touched'] or 0)
+                for r in db.execute("""SELECT w.id,w.title,w.author,b.subject,s.touched
+                    FROM works w LEFT JOIN book_ratings b ON b.work=w.id
+                    LEFT JOIN state s ON s.work=w.id
+                    WHERE w.active=1 AND w.kind IN ('book','comic')
+                    AND w.fmt NOT IN ('edition','wanted','listing') ORDER BY w.title,w.id""")]
+
+
 @api.get('/continue')
 def continue_reading():
     # A small resume response for opening the latest book without fetching recommendations.
@@ -252,7 +266,7 @@ class Mark(BaseModel):
     rev:int|None=Field(default=None,ge=0)
 
 @api.post('/works/{key}/state')
-def state(key:str,mark:Mark):
+def state(key:str,mark:Mark,response:Response):
     try:
         fields=mark.model_dump(exclude_none=True)
         if mark.action is not None:
@@ -288,6 +302,9 @@ def state(key:str,mark:Mark):
         raise HTTPException(400,'内容不存在或记录无效')
     if rev is None:
         raise HTTPException(409,'另一台设备已有更新，重新打开即可继续')
+    completion_changed = mark.finished is not None and current['finished'] != mark.finished
+    if mark.want is not None or mark.action in ('finish','undo','restart','unread') or completion_changed:
+        response.headers['X-Reading-Change']='mark' if mark.want or mark.action=='finish' or mark.finished else 'clear'
     return {'rev':rev}
 
 def work(key):

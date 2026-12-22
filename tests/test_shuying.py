@@ -165,13 +165,18 @@ def test_book_rating_and_sync_are_atomic(instance):
         assert client.post(record,json=data).status_code==409
         data['stamp']=before['stamp']
         assert client.post(record,json=dict(data,subject='12345')).status_code==422
-        rated=client.post(record,json=data).json()
+        reply=client.post(record,json=data)
+        assert reply.headers['X-Reading-Change']=='mark'
+        rated=reply.json()
         assert rated['local']['seen'] and rated['local']['stars']==4
         incoming=dict(stamp=rated['stamp'],stars=0,review='保留',subject='12345',status='collect',bindOnly=False)
         assert client.post(path+'/douban',json=incoming).status_code==409
         incoming['stars']=5
         saved=client.post(path+'/douban',json=incoming).json()
         assert saved['subject']=='12345' and saved['local']['stars']==5
+        listing=client.get('/api/v1/douban-items').json()
+        item=next(i for i in listing if i['key']=='book:'+key)
+        assert item['linked'] and 'review' not in item and 'position' not in item
         assert client.post(path+'/douban',json=incoming).status_code==409
         assert client.get('/api/v1/works/'+other+'/rating?subject=12345').status_code==409
         row=next(x for x in store.catalogue() if x['id']==key)

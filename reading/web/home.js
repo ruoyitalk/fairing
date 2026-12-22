@@ -428,10 +428,9 @@ async function bookRating(x){
   modal('我的评价',`<h2>${title(x)}</h2><div class="book-rating">
     <div class="rating-stars" role="group" aria-label="我的评分"></div>
     <textarea rows="3" maxlength="500" aria-label="我的短评" placeholder="写一句短评，默认仅保存在书影"></textarea>
-    <button class="save-rating">保存评价</button>
-    <button class="quiet sync-rating">豆瓣读书同步</button></div>`);
+    <button class="save-rating">保存评价</button></div>`);
   const box=panel.querySelector('.book-rating'), row=box.querySelector('.rating-stars');
-  const note=box.querySelector('textarea'), save=box.querySelector('.save-rating'), sync=box.querySelector('.sync-rating');
+  const note=box.querySelector('textarea'), save=box.querySelector('.save-rating');
   let stars=entry.local.stars;
   note.value=entry.local.review;
   function paint(){
@@ -447,7 +446,6 @@ async function bookRating(x){
     if(stars)clear.onclick=()=>{stars=0;paint()};
     row.append(clear);
     save.hidden=stars===entry.local.stars&&note.value===entry.local.review;
-    sync.disabled=!save.hidden;
   }
   note.oninput=paint;paint();
   save.onclick=async()=>{
@@ -459,18 +457,7 @@ async function bookRating(x){
     }catch(error){if(box.isConnected)warn(error.message)}
     finally{note.disabled=false;save.disabled=false;paint()}
   };
-  sync.onclick=()=>{
-    if(!window.openDouban)return warn('请刷新后再打开豆瓣同步');
-    window.openDouban({key:'book:'+x.id,title:x.title,author:x.author},async()=>{
-      try{
-        entry=await api(path);
-        if(box.isConnected){
-          stars=entry.local.stars;note.value=entry.local.review;paint();warn('已核对同步结果');
-        }
-        await refresh();draw();
-      }catch{if(box.isConnected)warn('请重新打开书籍核对结果')}
-    })
-  }
+
 }
 function detail(x){
   if(x.notice)return previewBook(x);
@@ -481,7 +468,7 @@ function detail(x){
     <p class="summary">${esc(x.intro||x.excerpt||(x.fmt==='pdf'?'PDF 原文件，可直接翻页阅读。':x.image_pages?'图版书，可直接翻页。':x.fmt==='wanted'?'只有书目信息。可以提交找书请求，找到后才会入库。':!x.ready?'获取成功后，正文会出现在书架上。':''))}</p>
     <div class="actions">${x.ready&&x.finished?action('review','翻看',x.id,''):''}${x.ready?action('read',readLabel(x),x.id,x.finished?'secondary':''):keyById(x.id)?link('/requests','查看下载'):action('order-work',x.edition?'下载到书架':'请求获取',x.id,'')}
     ${x.fmt==='epub'?action('sample',x.image_pages?'试读图版':'试读一节',x.id):''}</div>
-    ${['book','comic'].includes(x.kind)&&!x.edition?action('book-rating','我的评价与豆瓣',x.id,'quiet review-entry'):''}
+    ${['book','comic'].includes(x.kind)&&!x.edition?action('book-rating','我的评价',x.id,'quiet review-entry'):''}
     <details class="reading-more"><summary>更多</summary>
     <div class="actions meta-actions">${action('want',x.want?'取消想读':'想读',x.id,'quiet')}${action('favorite',x.favorite?'已收藏':'收藏',x.id,'quiet')}
     ${x.ready?action('finished',x.finished?'撤销读完':'标为读完',x.id,'quiet'):''}

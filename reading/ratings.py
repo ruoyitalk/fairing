@@ -4,7 +4,7 @@ import json
 import sqlite3
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import store
@@ -58,7 +58,7 @@ def rating(key: str, subject: str = ''):
         return snapshot(db,key)
 
 
-def update(key, edit, sync):
+def update(key, edit, sync, response=None):
     with store.db() as db:
         db.execute('BEGIN IMMEDIATE')
         current = snapshot(db,key)
@@ -94,12 +94,14 @@ def update(key, edit, sync):
                        (key,edit.stars,edit.review,subject,status=='do',status is not None))
         except sqlite3.IntegrityError:
             raise HTTPException(409,'该豆瓣版本已关联另一本书')
+        if response is not None and edit.stars!=old['stars']:
+            response.headers['X-Reading-Change']='mark' if edit.stars else 'clear'
         return snapshot(db,key)
 
 
 @api.post('/rating')
-def save_rating(key: str, edit: Edit):
-    return update(key,edit,False)
+def save_rating(key: str, edit: Edit, response: Response):
+    return update(key,edit,False,response)
 
 
 # Private socket only. The household gateway never forwards this path.
