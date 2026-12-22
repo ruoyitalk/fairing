@@ -25,6 +25,13 @@ test('default shelf and home distinguish a real copy from a listing and archive'
   assert.equal(displayTitle(wanted),'小妇人')
 });
 
+test('full translation uses the same 1500-scalar first segment as iPhone',()=>{
+  const paragraph='A'.repeat(1497)+'🙂\n\n';
+  const text=paragraph+'One more paragraph.';
+  assert.deepEqual(translationParts(text).map(p=>p.source),[paragraph,'One more paragraph.']);
+  assert.equal(translationParts('a'.repeat(1050)).length,1)
+});
+
 test('full translation retains Unicode text, including whitespace and paragraph breaks',()=>{
   const text='“Although it was 🌧️ raining, the library was full.”\n\n'.repeat(89)+'🙂'+'a'.repeat(3600);
   const parts=translationParts(text);

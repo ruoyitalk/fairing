@@ -48,7 +48,7 @@ export function translationParts(text){
   const chars=Array.from(text), sections=[];
   let start=0,offset=0;
   while(start<chars.length){
-    let end=Math.min(chars.length,start+(start===0?700:1500));
+    let end=Math.min(chars.length,start+1500);
     if(end<chars.length){
       const floor=start+Math.floor((end-start)*.5);
       for(const boundary of [/\n/,/[.!?。！？]/,/\s/]){
