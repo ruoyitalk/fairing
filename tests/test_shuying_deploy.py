@@ -82,3 +82,13 @@ def test_consistent_backup_preserves_progress_queue_and_originals(tmp_path):
             with pytest.raises(RuntimeError,match='snapshot path'):
                 worker['snapshot'](tmp_path,name)
         assert not (tmp_path/'missing').exists()
+
+
+def test_reader_deployment_drops_old_inputs(tmp_path):
+    opts=worker['flags'](runtime,tmp_path,tmp_path/'ipc','https://movie.test',False)
+    raw=''.join(k+'=example\n' for k in ('AUTH_PASSWORD_HASH','FIRECRAWL_API_KEY','BOOKSTACK_TOKEN','LLM_GATEWAY_API_KEY','SMTP_PASSWORD','SEARCH_GATEWAY_API_KEY','UNEXPECTED','SMTP_PORT'))
+    assert worker['public_settings'](raw)=='SMTP_PORT=example\n'
+    assert '/opt/docker/fairing/.env' not in opts
+    for item, field in worker['BINDINGS'].items():
+        assert field+'_FILE=/run/'+item in opts
+        assert any(v.endswith('dst=/run/'+item+',readonly') for v in opts)

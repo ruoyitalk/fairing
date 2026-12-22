@@ -76,6 +76,16 @@ def socket_dir(path):
     path.chmod(0o2710)
 
 
+BINDINGS = {'reader-llm':'LLM_GATEWAY_API_KEY', 'reader-search':'SEARCH_GATEWAY_API_KEY',
+            'reader-mail':'SMTP_PASSWORD'}
+SETTINGS = frozenset('SMTP_HOST SMTP_PORT SMTP_USER MAIL_TO DATA_DIR NEWS_DIR BACKUP_DIR KNOWLEDGE_DIR RUN_NO_MAIL MAIL_SPLIT_N SEARCH_GATEWAY_URL TRANSLATOR LLM_GATEWAY_URL RUN_CHINESE'.split())
+
+
+def public_settings(raw):
+    return ''.join(line + '\n' for line in raw.splitlines()
+                   if '=' in line and line.partition('=')[0] in SETTINGS)
+
+
 def flags(runtime, data, sockets, origin, trial):
     options = runtime['flags'](data, trial)
     # The worker only needs its local data and sources. Do not carry forward
@@ -92,6 +102,9 @@ def flags(runtime, data, sockets, origin, trial):
             continue
         if trial and key == '--network':
             value = 'none'
+        if key == '--env-file':
+            require(not trial and value == '/opt/docker/fairing/.env', 'Unexpected environment source')
+            value = '/run/hs-reader-settings.env'
         args.extend([key, value])
     require('--network' in args and '--read-only' in args, 'Unexpected runtime flags')
     require(not any(v.startswith(('FAIRING_SECRET_DIR=', 'FAIRING_OIDC_', 'READING_VERIFIER='))
@@ -103,6 +116,9 @@ def flags(runtime, data, sockets, origin, trial):
     args += ['-e','SHUYING_ORIGIN='+origin, '-v', str(sockets)+':/run/shuying:rw',
              '-e','READING_DIR=/data/reading','-e','BOOKS_DIR=/app/books']
     if not trial:
+        for item, variable in BINDINGS.items():
+            args += ['--mount', f'type=bind,src=/run/hs-app-credentials/{item},dst=/run/{item},readonly',
+                     '-e', f'{variable}_FILE=/run/{item}']
         args += ['--restart','unless-stopped','-p','127.0.0.1:8501:8501','-p','127.0.0.1:8510:8501']
     return args
 
@@ -157,6 +173,12 @@ def verify_live(ctx, origin):
     require(any(m['Destination']=='/app/books' and not m['RW'] for m in mounts), 'Originals must stay read-only')
     require(not any(m['Destination'].startswith(('/run/homeserver-secrets','/run/reading-verifier'))
                     for m in mounts), 'Retired credentials mounted')
+    for item in BINDINGS:
+        require(any(m['Destination']=='/run/'+item and not m['RW'] for m in mounts), 'Missing binding')
+    docker('exec', LIVE, 'python', '-B', '-c',
+           "import os;from fairing.credentials import credential; "
+           "assert all(k not in os.environ and credential(k) for k in " + repr(list(BINDINGS.values())) + "); "
+           "assert not set(os.environ).intersection({'FIRECRAWL_API_KEY','AUTH_PASSWORD_HASH','BOOKSTACK_TOKEN'})")
     private_read(SOCKETS)
     verify_tcp(origin)
     docker('exec', LIVE, 'python', '-m', 'fairing.runtime_probe')
@@ -210,7 +232,7 @@ def stage(ctx, previous, origin):
     require(ctx['check_identity'](ctx['IMAGE']) == ctx['REV'], 'Wrong candidate')
     ctx['runtime']['run']('run','--rm','--network','none','--memory','3g','--cpus','2',
                         '--name','shuying-check-'+ctx['TAG'],ctx['IMAGE'],'python','-B','-m','pytest',
-                        '-p','no:cacheprovider','-q','--tb=short','tests/test_shuying.py','tests/test_shuying_deploy.py','tests/test_reading.py',
+                        '-p','no:cacheprovider','-q','--tb=short','tests/test_credentials.py','tests/test_shuying.py','tests/test_shuying_deploy.py','tests/test_reading.py',
                         'tests/test_market.py','tests/test_orders.py','tests/test_reading_shelf.py',
                         'tests/test_article_pictures.py','tests/test_reading_guide.py','tests/test_weekly.py')
     trial(ctx, origin)
@@ -243,7 +265,12 @@ def activate(ctx, previous, origin):
         renamed=True
         docker('update','--restart=no',name)
         socket_dir(SOCKETS)
-        cid=docker('run','-d','--name',LIVE,*flags(ctx['runtime'],data,SOCKETS,origin,False),ctx['IMAGE'])
+        with tempfile.NamedTemporaryFile(dir='/run', mode='w') as env:
+            env.write(public_settings(Path('/opt/docker/fairing/.env').read_text()))
+            env.flush()
+            args = flags(ctx['runtime'],data,SOCKETS,origin,False)
+            args[args.index('--env-file') + 1] = env.name
+            cid=docker('run','-d','--name',LIVE,*args,ctx['IMAGE'])
         verify_live(ctx,origin)
     except BaseException:
         if cid:

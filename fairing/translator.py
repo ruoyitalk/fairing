@@ -12,6 +12,7 @@ holds a model-provider key.
 import json
 import logging
 import os
+from .credentials import credential
 import re
 import time
 from urllib.parse import urlsplit
@@ -75,7 +76,7 @@ def _gateway_endpoint() -> str:
 def _call_gateway(prompt: str) -> str:
     import requests
 
-    key = os.environ.get("LLM_GATEWAY_API_KEY", "").strip()
+    key = credential("LLM_GATEWAY_API_KEY").strip()
     if not key:
         raise ValueError("LLM_GATEWAY_API_KEY is required for translation")
     response = requests.post(
@@ -99,7 +100,7 @@ def _call_gateway(prompt: str) -> str:
 
 def translation_available() -> bool:
     backend = os.environ.get("TRANSLATOR", "gateway").lower()
-    return backend == "gateway" and bool(os.environ.get("LLM_GATEWAY_API_KEY", "").strip())
+    return backend == "gateway" and bool(credential("LLM_GATEWAY_API_KEY").strip())
 
 
 # ── public API ────────────────────────────────────────────────────────────────

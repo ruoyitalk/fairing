@@ -8,6 +8,7 @@ Large digests are split into multiple emails (configurable via MAIL_SPLIT_N).
 import hashlib
 import logging
 import os
+from .credentials import credential
 import re
 import smtplib
 import ssl
@@ -228,7 +229,7 @@ def send_digest(articles: list[dict], force: bool = False,
     host     = os.environ.get("SMTP_HOST", "smtp.163.com")
     port     = int(os.environ.get("SMTP_PORT", "465"))
     user     = os.environ.get("SMTP_USER", "")
-    password = os.environ.get("SMTP_PASSWORD", "")
+    password = credential("SMTP_PASSWORD")
     mail_to  = os.environ.get("MAIL_TO", "")
     split_n  = int(os.environ.get("MAIL_SPLIT_N", str(_DEFAULT_SPLIT_N)))
 

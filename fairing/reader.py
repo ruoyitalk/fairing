@@ -10,6 +10,7 @@ Full-text reading is the responsibility of the payload consumer, not fairing.
 """
 import logging
 import os
+from .credentials import credential
 import requests
 import subprocess
 import sys
@@ -126,7 +127,7 @@ def _fetch_via_search_gateway(url: str, *, max_length: int) -> dict | None:
         or os.environ.get("SG_URL")
         or ""
     ).strip()
-    api_key = os.environ.get("SEARCH_GATEWAY_API_KEY", "").strip()
+    api_key = credential("SEARCH_GATEWAY_API_KEY").strip()
     if not base_url:
         return None
 
