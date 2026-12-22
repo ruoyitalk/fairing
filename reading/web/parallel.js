@@ -137,7 +137,7 @@ export function prose(content,sc,data,unit,api,path,signal){
   const el=s=>bar.querySelector(s);
   const policy=el('.policy'),start=el('.start'),pause=el('.pause'),status=el('[role="status"]');
   const scope=data.toc.length>1?'本章':'整篇';
-  policy.textContent=revision?'点击后由 DeepSeek 翻译'+scope+'，保留原文':'仅在本机翻译'+scope+'，首次可能下载语言包';
+  policy.textContent=revision?'点击后由 OpenAI 或 DeepSeek 翻译'+scope+'，保留原文':'仅在本机翻译'+scope+'，首次可能下载语言包';
   content.append(bar);
   const sections=translationParts(text);
   for(const part of sections){

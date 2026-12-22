@@ -27,6 +27,31 @@ const chapters=['出门','等车','回来'];
 const read=i=>({text:'故事从巷尾开始。今天小街上很热闹，摊主在新开的店里忙了半天。'+i,toc:chapters,firstText:0});
 const position={mode:'text',unit:1,offset:0.2,percent:40,cfi:''};
 const book={id,title:'小街',fmt:'epub',units:3,position,ready:true,kind:'book',author:'张三',rev:5};
+test('article summary labels follow the action and disclose excerpt scope',async t=>{
+  environment(t);
+  const {articleGuide}=await import('../reading/web/passage.js');
+  let calls=0;
+  const api=async()=>{
+    if(++calls===1)throw Error('暂不可用');
+    return {summary:'文章提要'}
+  };
+  const signal=new AbortController().signal;
+  const guide=articleGuide({}, {text:'文'.repeat(6001),publicRevision:'r'},api,work,signal);
+  const button=guide.querySelector('button');
+  assert.equal(button.textContent,'AI 总结');
+  assert.equal(calls,0);
+  await button.onclick();
+  assert.equal(button.textContent,'重试 AI 总结');
+  assert.equal(button.disabled,false);
+  await button.onclick();
+  assert.equal(guide.querySelector('small').textContent,'AI 根据三段节选整理');
+  assert.equal(button.hidden,true);
+  const short=articleGuide({}, {text:'全文',publicRevision:'r'},api,work,signal);
+  await short.querySelector('button').onclick();
+  assert.equal(short.querySelector('small').textContent,'AI 根据正文整理');
+  const local=articleGuide({intro:'本机摘句'}, {text:'私人文章'},api,work,signal);
+  assert.equal(local.querySelector('button').hidden,true)
+});
 test('one book opens directly at the fresh position, pins and returns, Back preserves the shelf filter',async t=>{
   const $=environment(t), calls=[];
   let marks=[],libraryCalls=0,revision=7,moved;

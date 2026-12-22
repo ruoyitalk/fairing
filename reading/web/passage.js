@@ -69,7 +69,7 @@ export function articleGuide(item,data,api,path,signal){
   if(!item.intro&&!data.publicRevision)return null;
   const guide=document.createElement('details');
   guide.className='reading-guide';
-  guide.innerHTML=`<summary>内容提要</summary><p dir="auto"></p><small></small><button class="secondary">用 DeepSeek 总结</button>`;
+  guide.innerHTML=`<summary>内容提要</summary><p dir="auto"></p><small></small><button class="secondary">AI 总结</button>`;
   const body=guide.querySelector('p'),note=guide.querySelector('small'),button=guide.querySelector('button');
   body.textContent=item.intro||'';
   button.hidden=!data.publicRevision;
@@ -82,12 +82,12 @@ export function articleGuide(item,data,api,path,signal){
       const answer=await api(path+'/summary',{revision:data.publicRevision},{signal});
       if(signal.aborted)return;
       body.textContent=answer.summary;
-      note.textContent=long?'DeepSeek 根据三段节选整理':'DeepSeek 根据正文整理';
+      note.textContent=long?'AI 根据三段节选整理':'AI 根据正文整理';
       button.hidden=true
     }catch(e){
       if(signal.aborted)return;
       note.textContent=e.message;
-      button.textContent='重试 DeepSeek 总结';button.disabled=false
+      button.textContent='重试 AI 总结';button.disabled=false
     }
   };
   return guide
@@ -126,7 +126,7 @@ export function enableTranslation(host,sc,api,path,warn){
     select.value=language(piece);
     const native=typeof globalThis.Translator?.create==='function';
     select.hidden=Boolean(revision)||!native;
-    note.textContent=revision?'点击下方按钮，才将上方选段经家庭网关发给 DeepSeek。':
+    note.textContent=revision?'点击下方按钮后，才会将选段经家庭网关发给 OpenAI 或 DeepSeek。':
       native?'私人藏书仅在本机翻译，首次可能需要下载语言包。':'当前浏览器不支持本机翻译，可选中文字使用系统翻译。';
     submit.hidden=!revision&&!native;submit.disabled=false;
     submit.textContent=tip?'看译文':'翻译成中文';
@@ -159,12 +159,12 @@ export function enableTranslation(host,sc,api,path,warn){
         result.textContent='';hint.hidden=true;
         if(isHint){
           clue.textContent=output;
-          note.textContent='DeepSeek 提示 · 试着自己读一遍，再对照译文。';
+          note.textContent='AI 提示 · 试着自己读一遍，再对照译文。';
           clue.scrollIntoView({block:'nearest'});
           return
         }
         result.textContent=output;
-        note.textContent=revision?'DeepSeek · 译文已缓存于家中':'本机翻译';
+        note.textContent=revision?'AI 翻译 · 译文已缓存于家中':'本机翻译';
         submit.hidden=true;select.hidden=true;
         retry.hidden=!tip;retry.textContent='收起译文';
         result.scrollIntoView({block:'nearest'})
