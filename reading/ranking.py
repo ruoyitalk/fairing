@@ -175,6 +175,18 @@ def _rank_offers(offers,date,pref,credit,rank,jitter):
             authors[pick['author']]+=1
 
 
+def preference(d):
+    """A title contributes one explicit signal before implicit activity."""
+    v=d.get('feedback')
+    if v in NEGATIVE:
+        return -4 if v=='没兴趣' else 0
+    if d.get('stars'):
+        return (d['stars']-3)*2
+    if v in ('喜欢','收获'):
+        return 4
+    return 2 if d.get('favorite') else 1 if d.get('want') or d.get('finished') else 0
+
+
 def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
     date=date or today()
     pref,styles,credit=Counter(),Counter(),Counter()
@@ -192,14 +204,7 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
             downranked_titles.add((kind,normalized(d['title'])))
             if d.get('shortTitle'):
                 downranked_titles.add((kind,normalized(d['shortTitle'])))
-        if v=='没兴趣':
-            strength=-4
-        elif v in ('喜欢','收获'):
-            strength=4
-        elif v in NEGATIVE:
-            strength=0
-        else:
-            strength=2 if d.get('favorite') else 1 if d.get('want') or d.get('finished') else 0
+        strength=preference(d)
         if strength:
             if d['topic']!='其他':
                 pref[kind,d['topic']]+=strength
@@ -207,7 +212,7 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
             if by:
                 credit[kind,by]+=strength/4
             explicit.append((kind,guide.terms(d['title']),strength))
-        if d['style'] and v in ('太啰嗦','不喜欢文风','喜欢'):
+        if d['style'] and (v in ('太啰嗦','不喜欢文风') or v=='喜欢' and not d.get('stars')):
             styles[kind,d['style']]+=1 if v=='喜欢' else -3
     def jitter(d):
         return int(hashlib.sha256((date+d['id']).encode()).hexdigest()[:6],16)/16777216
@@ -233,13 +238,15 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
                 base+=1
         if not HAN.search(d['title']) and not d.get('shortTitle'):
             base-=1
-        if d.get('feedback') in ('收获','喜欢') or d.get('favorite'):
+        if d.get('stars'):
+            base+=preference(d)/2
+        elif d.get('feedback') in ('收获','喜欢') or d.get('favorite'):
             base+=2
         # A preference is a weight. It never revokes a readable work, a
         # catalogue match, an arrival notification or the saved place.
         if d.get('feedback') in NEGATIVE:
             base-=9
-        elif not (d.get('favorite') or d.get('feedback') in ('喜欢','收获')):
+        elif preference(d)<2:
             if any((kind,normalized(t)) in downranked_titles for t in (d['title'],d.get('shortTitle')) if t):
                 base-=3
             if kind=='article' and d.get('url') in old_dislikes:

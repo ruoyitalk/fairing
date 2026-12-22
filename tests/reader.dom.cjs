@@ -21,6 +21,18 @@ function environment(t){
   Object.assign(globalThis,{window:w,document:w.document,history:w.history,location:w.location,
     sessionStorage:w.sessionStorage,localStorage:w.localStorage,Option:w.Option,AbortController:w.AbortController,
     matchMedia:()=>({matches:false,addEventListener(){}})});
+  if(process.env.SHUYING_SHARED){
+    delete require.cache[require.resolve(process.env.SHUYING_SHARED)];
+    require(process.env.SHUYING_SHARED);
+  }else{
+    // Standalone reader tests have no gateway. Stub only its document boundary.
+    w.document.querySelector('#mast').insertAdjacentHTML('beforeend','<a data-view="reading" href="/cinema/reading/"></a><a id="open-search" href="/cinema/reading/search"></a>');
+    w.Shuying={response:async(url,options)=>(await fetch(url,options)).json(),
+      notice(box,msg,undo){
+        box.hidden=false;box.textContent=msg;
+        if(undo){const b=w.document.createElement('button');b.onclick=undo;box.append(b)}
+      }};
+  }
   return s=>document.querySelector(s)
 }
 const chapters=['出门','等车','回来'];

@@ -166,9 +166,10 @@ def test_book_rating_and_sync_are_atomic(instance):
         data['stamp']=before['stamp']
         assert client.post(record,json=dict(data,subject='12345')).status_code==422
         reply=client.post(record,json=data)
-        assert reply.headers['X-Reading-Change']=='mark'
+        assert 'X-Reading-Change' not in reply.headers
         rated=reply.json()
-        assert rated['local']['seen'] and rated['local']['stars']==4
+        assert not rated['local']['seen'] and rated['local']['watching'] and rated['local']['stars']==4
+        assert next(x for x in store.catalogue() if x['id']==key)['stars']==4
         incoming=dict(stamp=rated['stamp'],stars=0,review='保留',subject='12345',status='collect',bindOnly=False)
         assert client.post(path+'/douban',json=incoming).status_code==409
         incoming['stars']=5
@@ -183,3 +184,12 @@ def test_book_rating_and_sync_are_atomic(instance):
         assert row['position']==point and row['favorite'] and row['feedback']=='喜欢' and row['finished']
         assert client.post(record,json=dict(stamp=saved['stamp'],stars=0,review='保留')).json()['local']['seen']
         assert client.get('/api/v1/works/missing/rating').status_code==404
+
+
+def test_stars_are_one_preference_even_for_a_finished_favourite():
+    from reading.ranking import preference
+    work=dict(favorite=True,finished=True,feedback='喜欢')
+    assert [preference(dict(work,stars=n)) for n in range(1,6)]==[-4,-2,0,2,4]
+    assert preference(dict(work,feedback='没兴趣',stars=5))<0
+    assert preference(work)>0
+    assert preference(dict(kind='article',feedback='收获'))>0

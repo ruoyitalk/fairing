@@ -12,14 +12,6 @@ from . import store
 api = APIRouter(prefix='/works/{key}')
 
 
-def setup():
-    with store.db() as db:
-        db.execute("""CREATE TABLE IF NOT EXISTS book_ratings(
-            work TEXT PRIMARY KEY REFERENCES works(id), stars INTEGER NOT NULL DEFAULT 0,
-            review TEXT NOT NULL DEFAULT '', subject TEXT UNIQUE,
-            reading INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0)""")
-
-
 class Edit(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     stamp: str = Field(min_length=64, max_length=64)
@@ -78,8 +70,6 @@ def update(key, edit, sync, response=None):
                 status = edit.status
                 if status == 'none' or (not edit.stars and old['stars']) or (edit.stars and status!='collect'):
                     raise HTTPException(409,'请保留已有评分')
-        elif edit.stars and edit.stars != old['stars']:
-            status = 'collect'
         if status:
             # Never move a page or change a bookmark, favourite or feedback on sync.
             db.execute('INSERT OR IGNORE INTO state(work) VALUES(?)',(key,))
@@ -94,7 +84,7 @@ def update(key, edit, sync, response=None):
                        (key,edit.stars,edit.review,subject,status=='do',status is not None))
         except sqlite3.IntegrityError:
             raise HTTPException(409,'该豆瓣版本已关联另一本书')
-        if response is not None and edit.stars!=old['stars']:
+        if response is not None and old['seen'] and edit.stars!=old['stars']:
             response.headers['X-Reading-Change']='mark' if edit.stars else 'clear'
         return snapshot(db,key)
 

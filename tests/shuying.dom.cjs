@@ -37,6 +37,16 @@ test('the shelf, search and article views keep the shared address and one progre
     {id:'e'.repeat(32),kind:'book',title:'远岛旧事',fmt:'listing',edition:true,url:''}
   ];
   w.sessionStorage.setItem('shuying:book-search','远岛');
+  assert.ok(w.document.querySelector('script[src="/cinema/shared.js"]'));
+  if(process.env.SHUYING_SHARED){
+    require(process.env.SHUYING_SHARED);
+  }else{
+    // The private engine only supplies the mount point. Use the actual shared
+    // code for integration; a standalone checkout still exercises library routes.
+    w.document.querySelector('#mast').insertAdjacentHTML('beforeend','<a data-view="reading" href="/cinema/reading/"></a><a id="open-search" href="/cinema/reading/search"></a>');
+    w.Shuying={response:async(url,options)=>(await fetch(url,options)).json(),
+      scopes:()=>({outerHTML:'<a href="/cinema?search=film">影视</a>'}),rating:()=>{}};
+  }
   await import('../reading/web/home.js');
   for(let i=0;i<6;i++)await wait();
   assert.equal(w.document.querySelector('#query')?.value,'远岛');
@@ -87,12 +97,19 @@ test('the shelf, search and article views keep the shared address and one progre
       button('detail').click();await wait();
       const panel=w.document.querySelector('#panel');
       assert.equal(panel.querySelector('.reading-more').open,false);
-      assert.equal(panel.querySelectorAll('.reading-choices .opinions button').length,5);
-      button('book-rating').click();await wait();await wait();
-      panel.querySelector('[aria-label="评 4 星"]').click();
-      assert.equal(panel.querySelector('.sync-rating'),null);
-      panel.querySelector('.save-rating').click();await wait();await wait();
-      assert.equal(rating.local.stars,4);assert.equal(rating.local.stamp,'version');
+      assert.equal(panel.querySelector('.reading-choices'),null);
+      await wait();await wait();
+      assert.ok(panel.querySelector('.book-rating'));
+      if(process.env.SHUYING_SHARED){
+        const draft=panel.querySelector('textarea');
+        draft.value='未提交的草稿';
+        panel.querySelector('[aria-label="评 4 星"]').click();
+        await wait();await wait();
+        assert.equal(rating.local.review,'');assert.equal(draft.value,'未提交的草稿');
+        assert.equal(rating.local.stars,4);assert.equal(rating.local.stamp,'version');
+        panel.querySelector('.save-rating').click();await wait();await wait();
+        assert.equal(rating.local.review,draft.value);
+      }
       assert.doesNotMatch(panel.textContent,/豆瓣|同步/);
       panel.querySelector('[data-do=close]').click();
     }

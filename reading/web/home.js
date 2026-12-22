@@ -5,18 +5,11 @@ import {views as directories,origins,bookSource,isbnCategories,mainlandCategorie
 let weekly, offers=[], catalogue={}, market={};
 const $=s=>document.querySelector(s), root=$('#app'), panel=$('#panel');
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
-let items=[], byId={}, picks=[], ranked=[], today='', sources=[], page, filter='全部', topic='全部', query='',  external=[], notice='', timer;
+let items=[], byId={}, picks=[], ranked=[], today='', sources=[], page, filter='全部', topic='全部', query='',  external=[], notice='';
 const kinds={article:'文章',book:'书籍',comic:'漫画'};
 const warn=(msg,undo)=>{
   if(panel.open){const note=panel.querySelector('[role=status]');if(note){note.textContent=msg;return}}
-  const box=$('#toast');box.textContent=msg;box.hidden=false;clearTimeout(timer);
-  if(undo){
-    const button=document.createElement('button');
-    button.className='quiet';button.textContent='撤销';
-    button.onclick=async()=>{button.disabled=true;try{await undo()}catch(e){warn(e.message)}};
-    box.append(button)
-  }
-  timer=setTimeout(()=>box.hidden=true,undo?7000:3500)
+  window.Shuying.notice($('#toast'),msg,undo);
 };
 async function api(route,body,options={}){
   const request={...options};
@@ -25,10 +18,8 @@ async function api(route,body,options={}){
     if(body instanceof FormData)request.body=body;
     else{request.headers['Content-Type']='application/json';request.body=JSON.stringify(body)}
   }
-  const res=await fetch(base+'/api/v1'+route,request);
-  if(res.status===401){location.reload();throw Error('请登录')}
-  if(!res.ok){const e=await res.json().catch(()=>({}));const err=Error(typeof e.detail==='string'?e.detail:'操作没有完成，请重试');err.status=res.status;throw err}
-  return res.json()
+  try{return await window.Shuying.response(base+'/api/v1'+route,request,body instanceof FormData?0:60000)}
+  catch(e){if(e.status===401)location.reload();throw e}
 }
 async function refresh(){
   const d=await api('/library');
@@ -315,7 +306,7 @@ function browseControls(){
     <div class="filters">${filters}</div>${note?`<small class="market-info">${esc(note)}</small>`:''}`
 }
 function search(){
-  return heading('找书和漫画','<a class="more" href="/cinema?search=film">搜索影视</a>')+`<form id="find"><input id="query" type="search" maxlength="60" aria-label="书名、作者、文章或关键词" placeholder="书名、作者或关键词" value="${esc(query)}"><button>搜索</button></form>
+  return window.Shuying.scopes('book').outerHTML+`<form id="find"><input id="query" type="search" maxlength="60" aria-label="书名、作者、文章或关键词" placeholder="书名、作者或关键词" value="${esc(query)}"><button>搜索</button></form>
     <section id="matches"></section>`
 }
 function results(){
@@ -420,44 +411,29 @@ function previewBook(x){
     ${x.requestable&&!version&&!x.readable?action('order-work','请求自动下载',x.id,'secondary'):''}</div>
     ${creditLink}`)
 }
-async function bookRating(x){
+async function bookRating(x,box){
   const path='/works/'+encodeURIComponent(x.id)+'/rating';
-  const previous=panel.firstElementChild;
-  let entry=await api(path);
-  if(!panel.open||previous!==panel.firstElementChild)return;
-  modal('我的评价',`<h2>${title(x)}</h2><div class="book-rating">
-    <div class="rating-stars" role="group" aria-label="我的评分"></div>
-    <textarea rows="3" maxlength="500" aria-label="我的短评" placeholder="写一句短评，默认仅保存在书影"></textarea>
-    <button class="save-rating">保存评价</button></div>`);
-  const box=panel.querySelector('.book-rating'), row=box.querySelector('.rating-stars');
-  const note=box.querySelector('textarea'), save=box.querySelector('.save-rating');
-  let stars=entry.local.stars;
-  note.value=entry.local.review;
-  function paint(){
-    row.replaceChildren();
-    for(let i=1;i<=5;i++){
-      const b=document.createElement('button');
-      b.textContent=i<=stars?'★':'☆';b.className='quiet';
-      b.setAttribute('aria-label','评 '+i+' 星');b.setAttribute('aria-pressed',String(i===stars));
-      b.onclick=()=>{stars=i;paint()};row.append(b);
-    }
-    const clear=document.createElement(stars?'button':'small');
-    clear.textContent=stars?'清除评分':'评分即读过';clear.className='quiet';
-    if(stars)clear.onclick=()=>{stars=0;paint()};
-    row.append(clear);
-    save.hidden=stars===entry.local.stars&&note.value===entry.local.review;
-  }
-  note.oninput=paint;paint();
-  save.onclick=async()=>{
-    for(const e of box.querySelectorAll('button,textarea'))e.disabled=true;
-    try{
-      entry=await api(path,{stamp:entry.stamp,stars,review:note.value});
-      if(box.isConnected)warn('已保存');
-      await refresh();draw();
-    }catch(error){if(box.isConnected)warn(error.message)}
-    finally{note.disabled=false;save.disabled=false;paint()}
-  };
-
+  let entry;
+  async function read(){entry=await api(path);return entry.local}
+  try{
+    const initial=await read();
+    if(!box.isConnected)return;
+    const menu=panel.querySelector('.rating-options');
+    window.Shuying.rating(box,{initial,read,
+      async save(fields){
+        const {stars,review}=entry.local;
+        entry=await api(path,{stamp:entry.stamp,stars:fields.stars??stars,review:fields.review??review});
+        refresh().then(draw).catch(()=>warn('已保存，书架稍后刷新'));
+        return entry.local;
+      },
+      menu(value,send,clear){
+        menu.replaceChildren();
+        const link=window.Shuying.douban(entry.subject,true);
+        if(clear)menu.append(clear);
+        if(link)menu.append(link);
+      }
+    });
+  }catch(e){if(box.isConnected)box.textContent=e.message}
 }
 function detail(x){
   if(x.notice)return previewBook(x);
@@ -466,17 +442,23 @@ function detail(x){
   const full=displayTitle(x)===x.title?'':`<details><summary>完整书名</summary><p class="original-title">${esc(x.title)}</p></details>`;
   modal([kinds[x.kind],x.topic].filter(Boolean).join(' · '),`${paper(x)?'':cover(x)}<h2>${title(x)}</h2><small>${info(x)}</small>
     <p class="summary">${esc(x.intro||x.excerpt||(x.fmt==='pdf'?'PDF 原文件，可直接翻页阅读。':x.image_pages?'图版书，可直接翻页。':x.fmt==='wanted'?'只有书目信息。可以提交找书请求，找到后才会入库。':!x.ready?'获取成功后，正文会出现在书架上。':''))}</p>
-    <div class="actions">${x.ready&&x.finished?action('review','翻看',x.id,''):''}${x.ready?action('read',readLabel(x),x.id,x.finished?'secondary':''):keyById(x.id)?link('/requests','查看下载'):action('order-work',x.edition?'下载到书架':'请求获取',x.id,'')}
-    ${x.fmt==='epub'?action('sample',x.image_pages?'试读图版':'试读一节',x.id):''}</div>
-    ${['book','comic'].includes(x.kind)&&!x.edition?action('book-rating','我的评价',x.id,'quiet review-entry'):''}
-    <details class="reading-more"><summary>更多</summary>
-    <div class="actions meta-actions">${action('want',x.want?'取消想读':'想读',x.id,'quiet')}${action('favorite',x.favorite?'已收藏':'收藏',x.id,'quiet')}
+    <div class="actions">${x.ready?action(x.finished?'review':'read',x.finished?'再读一次':readLabel(x),x.id,''):keyById(x.id)?link('/requests',verbs[keyById(x.id).status]||'查看进度'):action('order-work','获取',x.id,'')}
+    ${!x.ready&&!x.want&&!x.finished&&!keyById(x.id)?action('want','想读',x.id,'quiet'):''}</div>
+    ${x.ready&&x.position&&!x.finished?'<small>'+esc(percent(x))+'</small>':''}
+    ${['book','comic'].includes(x.kind)&&!x.edition?'<div class="book-rating"></div>':''}
+    <details class="reading-more sy-more"><summary>更多</summary>
+    <div class="actions meta-actions sy-choices">
+    ${x.want?action('want','取消想读',x.id,'quiet'):''}${action('favorite',x.favorite?'取消收藏':'收藏',x.id,'quiet')}
     ${x.ready?action('finished',x.finished?'撤销读完':'标为读完',x.id,'quiet'):''}
-    ${x.ready&&x.position&&!x.finished?action('unread','移回未读',x.id,'quiet'):''}</div>
+    ${x.ready&&x.position&&!x.finished?action('hideResume',x.resumeHidden?'恢复继续阅读':'移出继续阅读',x.id,'quiet')+action('unread','移回未读',x.id,'quiet'):''}
+    ${x.finished&&x.ready?action('read','从头重读',x.id,'quiet'):''}
+    ${x.fmt==='epub'?action('sample',x.image_pages?'试读图版':'试读一节',x.id,'quiet'):''}
+    <div class="rating-options"></div>
+    ${x.kind!=='article'?action('rate2',x.feedback==='没兴趣'?'恢复推荐':'少推荐类似内容',x.id,'quiet'):''}</div>
     ${full}
-    <details class="reading-choices"><summary>推荐偏好</summary>
-    <div class="actions opinions">${feedback.map((v,i)=>action('rate'+i,v,x.id,'quiet'+(x.feedback===ratings[i]?' chosen':''))).join('')}</div></details></details>
+    ${x.kind==='article'||(x.feedback&&x.feedback!=='没兴趣')?'<details class="reading-choices"><summary>推荐偏好</summary><div class="actions opinions">'+feedback.map((v,i)=>action('rate'+i,v,x.id,'quiet'+(x.feedback===ratings[i]?' chosen':''))).join('')+'</div></details>':''}</details>
     <hr><small>${esc(x.source)}　${esc(x.day)}　${source}</small>`)
+  const box=panel.querySelector('.book-rating');if(box)bookRating(x,box);
 }
 const ratings=['喜欢','收获','没兴趣','太啰嗦','不喜欢文风'];
 function elInEditions(id){
@@ -512,6 +494,7 @@ function finishedNotice(id,rev){
 }
 async function setResume(id,rev,hidden){
   await api('/works/'+id+'/state',{action:hidden?'hideResume':'showResume',rev});
+  if(panel.open)panel.close();
   await refresh();draw();
   if(hidden)warn('已从继续读移除，书架保留进度',()=>setResume(id,rev,false));
   else warn('已恢复到继续读')
@@ -610,9 +593,8 @@ async function handle(el){
   if(op==='close')return panel.close();
   if(op==='options')return modal('更多',$('#options').innerHTML);
   if(op==='sources')return modal('内容来源',sourceList());
-  if(op==='hideResume')return setResume(id,x.rev||0,true);
+  if(op==='hideResume')return setResume(id,x.rev||0,!x.resumeHidden);
   if(op==='detail')return detail(x);
-  if(op==='book-rating')return bookRating(x);
   if(op==='import')return $('#pick').click();
   if(op==='filter')return visit(pageLink(1,id,'全部'));
   if(op==='topic')return visit(pageLink(1,'全部',id==='推荐'?'全部':id));

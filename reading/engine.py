@@ -21,7 +21,8 @@ PAGES = ('/', '/search', '/shelf', '/articles', '/weekly', '/requests')
 def private_app():
     """Mount only the content API. No second login, sessions, callback or publisher routes."""
     bookmarks.setup()
-    content.ratings.setup()
+    with store.db() as c:
+        store.setup_ratings(c)
     inner = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
     inner.include_router(content.api)
     inner.mount(content.ASSETS, StaticFiles(directory=content.PUBLIC), name="assets")

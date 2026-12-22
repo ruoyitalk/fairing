@@ -33,6 +33,13 @@ def as_client(row):
     if result['status']=='working' and result['note'].startswith('{'):
         result['progress']=json.loads(result['note'])
         result['note']='正在下载'
+    status=result['status']
+    result['group']='ready' if status=='ready' else 'active' if status in ('working','queued','waiting','retry') else 'waiting'
+    result['actions']={'choose':['choose','cancel'],'ready':['open'],'waiting':['retry','cancel'],
+                       'retry':['retry','cancel']}.get(status,['cancel'])
+    progress=result.get('progress',{})
+    if (progress.get('total') or 0)>0:
+        result['fraction']=min(1,max(0,progress.get('current',0)/progress['total']))
     return result | {
         'title':selected['title'],'kind':selected['kind'],'author':selected.get('author',''),
         'source':catalogue.public(selected)['source'] if selected.get('origin') else selected.get('source','按标题查找')}

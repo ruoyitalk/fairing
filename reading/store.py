@@ -48,6 +48,13 @@ def db():
         conn.close()
 
 
+def setup_ratings(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS book_ratings(
+            work TEXT PRIMARY KEY REFERENCES works(id), stars INTEGER NOT NULL DEFAULT 0,
+            review TEXT NOT NULL DEFAULT '', subject TEXT UNIQUE,
+            reading INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0);""")
+
+
 def setup():
     root().mkdir(parents=True, exist_ok=True)
     imports().mkdir(exist_ok=True)
@@ -69,6 +76,7 @@ def setup():
           source TEXT PRIMARY KEY, last_run TEXT, articles INTEGER, result TEXT);
         CREATE INDEX IF NOT EXISTS by_day ON works(day,added);
         """)
+        setup_ratings(c)
 
 
 def upsert(c,item):
@@ -141,8 +149,9 @@ def one(key):
 def catalogue():
     with db() as c:
         rows=c.execute("""SELECT w.id,kind,fmt,title,author,source,url,day,excerpt,preview,units,cover,
-            length(body) AS length,added,favorite,want,feedback,finished,position,rev,touched
-            FROM works w LEFT JOIN state s ON s.work=w.id WHERE active=1
+            length(body) AS length,added,favorite,want,feedback,finished,position,rev,touched,
+            COALESCE(b.stars,0) AS stars,COALESCE(b.subject,'') AS doubanSubject
+            FROM works w LEFT JOIN state s ON s.work=w.id LEFT JOIN book_ratings b ON b.work=w.id WHERE active=1
             ORDER BY day DESC, added DESC,title""").fetchall()
         out=[]
         for row in rows:
@@ -170,6 +179,10 @@ def save(key, changes):
                            position=json.dumps(changes['position'],ensure_ascii=False))
         else:
             changes.pop('rev',None)
+        if changes.get('finished'):
+            changes['want']=False
+        if changes.get('want') and c.execute('SELECT finished FROM state WHERE work=?',(key,)).fetchone()[0]:
+            raise ValueError('Already finished')
         fields=','.join(f'{k}=?' for k in changes)
         c.execute('UPDATE state SET '+fields+' WHERE work=?',(*changes.values(),key))
         return changes.get('rev',current)

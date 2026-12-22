@@ -9,18 +9,13 @@
 <link rel="stylesheet" href="/cinema/mast.css">
 <link rel="stylesheet" href="/cinema/reading/static/site.css">
 <link rel="stylesheet" href="/cinema/reading/static/lab.css">
+<script defer src="/cinema/shared.js"></script>
 <script type="module" src="/cinema/reading/static/home.js"></script>
 </head>
 <body>
 <header id="mast" class="paper">
   <a class="brand" href="/" aria-label="若呓书影首页"><img alt="" width="34" height="34" src="/cinema/logo.svg">若呓书影</a>
-  <nav aria-label="主要导航">
-    <a href="/" data-view="home">影视</a>
-    <a href="/cinema/reading/" data-view="reading" aria-current="page">阅读</a>
-    <a id="open-search" href="/cinema/reading/search" aria-label="搜索书籍和漫画">搜索</a>
-    <a href="/cinema/requests" data-view="requests">进度</a>
-    <a href="/cinema/mine" data-view="mine">我的</a>
-  </nav>
+  <noscript><a href="/cinema/reading/" data-view="reading" aria-current="page">阅读</a><a href="/cinema/requests">进度</a><a href="/cinema/mine">我的</a></noscript>
 </header>
 <div class="top">
   <div class="masthead">
