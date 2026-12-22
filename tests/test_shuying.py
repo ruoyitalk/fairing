@@ -169,7 +169,7 @@ def test_book_rating_and_sync_are_atomic(instance):
         assert 'X-Reading-Change' not in reply.headers
         rated=reply.json()
         assert not rated['local']['seen'] and rated['local']['watching'] and rated['local']['stars']==4
-        assert next(x for x in store.catalogue() if x['id']==key)['stars']==4
+        assert next(x for x in client.get('/api/v1/library').json()['items'] if x['id']==key)['stars']==4
         incoming=dict(stamp=rated['stamp'],stars=0,review='保留',subject='12345',status='collect',bindOnly=False)
         assert client.post(path+'/douban',json=incoming).status_code==409
         incoming['stars']=5

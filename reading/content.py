@@ -114,6 +114,7 @@ def add_context(item):
 @api.get('/library')
 def library():
     items=store.catalogue()
+    ratings.enrich(items)
     day=store.today()
     order=[]
     offers=shelf.prepare(items)
@@ -186,6 +187,17 @@ class Selection(BaseModel):
     title:str=Field(default='',max_length=160)
     kind:Literal['book','comic']='book'
 
+def present_order(result):
+    status=result['status']
+    result['group']='ready' if status=='ready' else 'active' if status in ('working','queued','waiting','retry') else 'waiting'
+    result['actions']={'choose':['choose','cancel'],'ready':['open'],'waiting':['retry','cancel'],
+                       'retry':['retry','cancel']}.get(status,['cancel'])
+    progress=result.get('progress',{})
+    if (progress.get('total') or 0)>0:
+        result['fraction']=min(1,max(0,progress.get('current',0)/progress['total']))
+    return result
+
+
 @api.post('/requests',status_code=202)
 def request_work(choice:Selection):
     if sum(bool(value) for value in (choice.edition,choice.work,choice.title))!=1:
@@ -204,7 +216,7 @@ def request_work(choice:Selection):
             row=orders.wanted(source['title'],source['kind'],source['author'],source['id'])
         else:
             row=orders.wanted(choice.title,choice.kind)
-        return orders.submit(row,choice.resolves)
+        return present_order(orders.submit(row,choice.resolves))
     except KeyError:
         raise HTTPException(409,'原请求或版本已变化，请重新选择')
     except ValueError:
@@ -212,7 +224,7 @@ def request_work(choice:Selection):
 
 @api.get('/requests')
 def request_list():
-    return {'requests':orders.active()}
+    return {'requests':[present_order(row) for row in orders.active()]}
 
 @api.post('/requests/{key}/{action}')
 def update_request(key:str,action:Literal['cancel','retry']):
@@ -284,7 +296,8 @@ def state(key:str,mark:Mark,response:Response):
                 raise ValueError()
             current=bookmarks.place(key)
             rev=None if current['rev']!=mark.rev else store.save(key,{
-                'position':fields.get('position'),'finished':mark.finished,'rev':mark.rev})
+                'position':fields.get('position'),'finished':mark.finished,'rev':mark.rev,
+                **({'want':False} if mark.finished else {})})
         elif mark.finished is not None and set(fields)<={'finished','rev'}:
             # Older installed builds submit a bare Boolean.
             current=bookmarks.place(key)
@@ -297,6 +310,10 @@ def state(key:str,mark:Mark,response:Response):
         elif mark.finished is not None:
             raise ValueError()
         else:
+            if mark.want:
+                with store.db() as db:
+                    if db.execute('SELECT 1 FROM state WHERE work=? AND finished=1',(key,)).fetchone():
+                        raise ValueError('Already finished')
             rev=shelf.mark(key,fields)
     except (KeyError,ValueError):
         raise HTTPException(400,'内容不存在或记录无效')

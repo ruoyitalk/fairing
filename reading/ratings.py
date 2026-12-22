@@ -12,6 +12,24 @@ from . import store
 api = APIRouter(prefix='/works/{key}')
 
 
+def setup():
+    with store.db() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS book_ratings(
+            work TEXT PRIMARY KEY REFERENCES works(id), stars INTEGER NOT NULL DEFAULT 0,
+            review TEXT NOT NULL DEFAULT '', subject TEXT UNIQUE,
+            reading INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0)""")
+
+
+def enrich(items):
+    """Read one snapshot of personal signals without sending notes to the catalogue."""
+    with store.db() as db:
+        values={r['work']:(r['stars'],r['subject']) for r in db.execute(
+            'SELECT work,stars,subject FROM book_ratings WHERE stars>0 OR subject IS NOT NULL')}
+    for item in items:
+        if item['id'] in values:
+            item['stars'],item['doubanSubject']=values[item['id']]
+
+
 class Edit(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     stamp: str = Field(min_length=64, max_length=64)

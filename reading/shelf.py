@@ -96,7 +96,10 @@ def reading_action(key, action, revision):
     elif action=='unread':
         position=None
     # save() compares the revision again inside BEGIN IMMEDIATE.
-    return store.save(key,dict(finished=action=='finish',position=position,rev=revision))
+    changes=dict(finished=action=='finish',position=position,rev=revision)
+    if action=='finish':
+        changes['want']=False
+    return store.save(key,changes)
 
 
 def mark(key,changes):
