@@ -29,12 +29,16 @@
 </div>
 <template id="options">
   <div class="menu">
-    <a href="/cinema/reading/shelf?filter=想读">想读</a>
-    <a href="/cinema/reading/shelf?filter=收藏">收藏</a>
-    <a href="/cinema/reading/shelf?filter=旧资料">旧资料</a>
-    <a href="/cinema/reading/weekly">小工具</a>
-    <button data-do="import">导入书籍或漫画</button>
-    <button data-do="sources">内容来源</button>
+    <div class="sy-list" role="group" aria-label="书架分类">
+      <a href="/cinema/reading/shelf?filter=想读">想读</a>
+      <a href="/cinema/reading/shelf?filter=收藏">收藏</a>
+      <a href="/cinema/reading/shelf?filter=旧资料">旧资料</a>
+    </div>
+    <div class="sy-list" role="group" aria-label="阅读工具">
+      <a href="/cinema/reading/weekly">小工具</a>
+      <button data-do="import">导入书籍或漫画</button>
+      <button data-do="sources">内容来源</button>
+    </div>
   </div>
 </template>
 <main id="app"><p class="empty">正在加载…</p></main>

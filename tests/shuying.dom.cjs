@@ -123,3 +123,16 @@ test('the shelf, search and article views keep the shared address and one progre
   assert.ok(calls.every(([,opts])=>opts?.method!=='POST'||opts.headers['X-Reading']==='1'));
   assert.equal(w.document.querySelectorAll('input[type=password]').length,0);
 });
+
+test('shelf filters remain separate from import and reading tools',t=>{
+  const html=fs.readFileSync(path.join(__dirname,'../reading/web/index.html'),'utf8');
+  const dom=new JSDOM(html);
+  t.after(()=>dom.window.close());
+  const menu=dom.window.document.querySelector('#options').content;
+  const groups=menu.querySelectorAll('[role=group]');
+  assert.equal(groups.length,2);
+  assert.equal(groups[0].querySelectorAll('a').length,3);
+  assert.equal(groups[0].querySelector('button'),null);
+  assert.ok(groups[1].querySelector('button[data-do=import]'));
+  assert.ok(groups[1].querySelector('button[data-do=sources]'));
+});
