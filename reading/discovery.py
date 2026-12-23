@@ -129,6 +129,12 @@ def local_books():
 def exists():
     return (store.root()/'public-catalogue.sqlite').is_file()
 
+def work_names(x):
+    # An editorial alias and the original title identify the same work for
+    # discovery. The catalogue still exposes each edition for explicit lookup.
+    return {catalogue.normalized(t) for t in (x.get('series'),x.get('shortTitle'),x['title']) if t}
+
+
 def author(key):
     try:
         if not re.fullmatch('author:[A-Za-z0-9_-]{2,480}',key): raise ValueError()
@@ -146,24 +152,26 @@ def author(key):
             notices=db.execute('SELECT * FROM notices WHERE instr(author,?)>0 ORDER BY issued DESC LIMIT 120',(by,))
             candidates.extend(market.public(x) for x in notices)
     seen=set()
-    done={catalogue.normalized(x['title']) for x in books if x.get('position') or x.get('finished') or x.get('stars')
-          or x.get('feedback')=='没兴趣'}
+    done=set()
+    for x in books:
+        if x.get('position') or x.get('finished') or x.get('stars') or x.get('feedback')=='没兴趣':
+            done.update(work_names(decorate(x)))
+    candidates.sort(key=lambda x: (not x.get('ready'),bool(x.get('notice')),not x.get('intro')))
     result=[]
     who=None
     for x in candidates:
         person=next((p for p in decorate(x)['people'] if p['key']==key),None)
         if not person: continue
         who=who or person
-        name=x.get('series') or x.get('shortTitle') or x['title']
-        k=catalogue.normalized(name)
-        if k in seen: continue
-        seen.add(k)
+        names=work_names(x)
+        if not names.isdisjoint(seen): continue
+        seen.update(names)
         # Only return fields needed to open the work. No reviews, positions or private links.
         display={k:x[k] for k in ('id','kind','fmt','title','shortTitle','series','intro','author','source',
                  'language','format','origin','people','edition','ready','notice','versionLabel','issued','category',
                  'subject','publisher','isbn','provider') if k in x}
         result.append(dict(book=display,role=person['role'],recommend=bool(not x.get('notice') or x.get('issued')) and
-                           k not in done and catalogue.normalized(x['title']) not in done))
+                           names.isdisjoint(done)))
         if len(result)==80: break
     if not who: raise HTTPException(404,'尚未收录这位作者的作品')
     return dict(**who,about=BIOS.get(who['name'],''),works=result)

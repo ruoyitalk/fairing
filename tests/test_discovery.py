@@ -36,3 +36,15 @@ def test_author_identity_and_edition_score(monkeypatch):
     assert discovery.metadata('',1,'23950')['score']==4.2
     assert discovery.metadata('',1,'UNKNOWN')=={}
     assert 'score' not in discovery.pack('','source',4,0,5)
+
+
+def test_creator_prefers_annotated_edition_without_repeating_original(queue):
+    client,_=queue
+    by='Stevenson, Robert Louis, 1850-1894'
+    populate(catalogue.item('pg','9990','Jekyll',by,'en',1),
+             catalogue.item('pg','43','Jekyll',by,'en',3),
+             catalogue.item('pg','120','Treasure Island',by,'en',4))
+    key=discovery.credits(catalogue.author_name(by),'book')[0]['key']
+    rows=client.get('/api/v1/creator',params={'key':key}).json()['works']
+    assert [w['book']['shortTitle'] for w in rows]==['化身博士','金银岛']
+    assert len(client.post('/api/v1/catalogue',json={'q':'Jekyll'}).json()['results'])==2
