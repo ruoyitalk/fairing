@@ -38,6 +38,7 @@ test('notice action, shelf and home reflect the real availability',()=>{
   saved.readable='w1';
   assert.equal(noticeAction(item,saved,[]).op,'read');
   assert.deepEqual(arrivalList([saved,{id:'w1',position:{percent:0}}],[]),[]);
+  assert.equal(arrivalList([saved,{...saved,id:'second'}],[]).length,1);
   saved.feedback='没兴趣';
   assert.deepEqual(arrivalList([saved],[]),[saved])
 });

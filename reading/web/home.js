@@ -80,6 +80,9 @@ function bookAbout(x){
   api('/works/'+encodeURIComponent(x.id)+'/about').then(facts=>{
     if(!lead.isConnected)return;
     if(facts.people?.length)links(facts.people);
+    if(x.notice&&!x.available&&!x.readable&&!x.options&&(facts.edition?.available||facts.edition?.readable)){
+      previewBook({...x,...facts.edition});return
+    }
     if(facts.summary)lead.textContent=facts.summary;
     if(facts.score&&facts.count){
       const rating=document.createElement('p');rating.className='public-rating';
@@ -187,7 +190,7 @@ function daily(){
   const followRows=suggestions.slice(0,3).map(w=>'<button class="sy-credit follow-book" data-do="follow-book" data-id="'+esc(w.book.id)+'">'+jacket(w.book)+'<span>'+seriesTitle(w.book)+'<small>'+esc([w.reason,w.book.versionLabel].filter(Boolean).join(' · '))+'</small></span></button>').join('');
   const current=resumeRows(items);
   const arrivals=arrivalList(items,requests);
-  const arrivalText=arrivals.some(x=>x.options)?' 本想读的书有同名版本，去核对':' 本想读的书有了可读版本';
+  const arrivalRows=arrivals.slice(0,3).map(book=>'<button class="sy-credit follow-book" data-do="preview-book" data-id="'+esc(book.id)+'">'+jacket(book)+'<span>'+seriesTitle(book)+'<small>'+(book.options?'核对版本':book.readable?'可阅读':'可获取')+'</small></span></button>').join('');
   const candidates=front.books.filter(x=>showLanguage(x)&&x.ready&&!x.dismissed&&!x.image_pages&&['text','epub'].includes(x.fmt)).slice(0,2)
     .concat(front.articles.filter(x=>x.passage&&!x.dismissed));
   const lead=!current.length&&candidates.length?candidates[round%candidates.length]:null;
@@ -202,7 +205,7 @@ function daily(){
   return `<h1 class="sr-only">阅读</h1><div class="front">
     ${current.length?`<section class="continue" aria-label="继续读"><div class="recent-work">${current.slice(0,3).map(x=>feature(x,true)).join('')}</div>
       ${current.length>1?link('/shelf?filter=在读','全部在读 · '+current.length):''}</section>`:lead?feature(lead,false):''}
-    ${arrivals.length?`<div class="arrivals">${link('/shelf?filter=想读',arrivals.length+arrivalText)}</div>`:''}
+    ${arrivalRows?`<section>${sub('想读的书有了新版本',link('/shelf?filter=想读','想读'))}${arrivalRows}</section>`:''}
     <section class="suggestions">${sub('发现好书',language)}
       ${rows.length?rows.map(teaser).join(''):'<p class="muted">暂时没有符合语言偏好的新书。</p>'}
       ${books.length>2?swap:''}</section>

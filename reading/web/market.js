@@ -39,11 +39,15 @@ export function noticeAction(x,saved,orders){
 
 export function arrivalList(items,orders){
   const read=new Set(items.filter(x=>x.position||x.finished).map(x=>x.id));
+  const seen=new Set();
   return items.filter(x=>{
     if(!x.notice||!x.want||(!x.readable&&!x.available))return false;
     const request=orders.find(r=>r.id===x.available?.id);
     if(request&&request.status!=='ready'&&!x.readable)return false;
-    return !read.has(x.readable||request?.work||x.options?.find(v=>v.readable)?.id)
+    const work=x.readable||request?.work||x.options?.find(v=>v.readable)?.id;
+    const id=work||x.available?.id||x.id;
+    if(seen.has(id)||read.has(work))return false;
+    seen.add(id);return true
   })
 }
 

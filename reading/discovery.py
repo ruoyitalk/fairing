@@ -150,7 +150,7 @@ def work_names(x):
     return {catalogue.normalized(t) for t in (x.get('series'),x.get('shortTitle'),x['title']) if t}
 
 
-def author(key,books=None):
+def author(key,books=None,*,full=False,scores=False):
     try:
         if not re.fullmatch('author:[A-Za-z0-9_-]{2,480}',key): raise ValueError()
         by=base64.urlsafe_b64decode(key[7:]+'===').decode()
@@ -161,33 +161,66 @@ def author(key,books=None):
     candidates=[x for x in books if by in (x.get('author') or '') and x['ready']]
     if exists():
         with catalogue.database() as db:
-            editions=db.execute("""SELECT * FROM available_editions WHERE instr(author,?)>0
-                                 ORDER BY author=? DESC,rank,id LIMIT 500""",(by,by))
-            candidates.extend(public(x) for x in editions)
-            notices=db.execute('SELECT * FROM notices WHERE instr(author,?)>0 ORDER BY issued DESC LIMIT 120',(by,))
+            editions=db.execute("""SELECT e.*,h.issued,h.subject,h.short FROM available_editions e
+                                 LEFT JOIN book_hints h ON e.id=h.id WHERE instr(e.author,?)>0
+                                 ORDER BY e.author=? DESC,e.rank,e.id""",(by,by))
+            for row in editions:
+                item=public(row)
+                if row['origin']=='pg' and row['ref'] in OPEN_WORKS:
+                    item['_ref']=row['ref']
+                candidates.append(item)
+            notices=db.execute('SELECT * FROM notices WHERE instr(author,?)>0 ORDER BY issued DESC,id',(by,))
             candidates.extend(market.public(x) for x in notices)
-    seen=set()
-    done=set()
+    from .ranking import preference
+    # Scope historical signals to the exact contributor. Do not suppress an
+    # unrelated book with the same name, or return any private rating or note.
+    read=set()
+    ignored=set()
+    weights={}
     for x in books:
-        if x.get('position') or x.get('finished') or x.get('stars') or x.get('feedback')=='没兴趣':
-            done.update(work_names(decorate(x)))
+        if not any(p['key']==key for p in decorate(x)['people']): continue
+        names=work_names(x)
+        if x.get('position') or x.get('finished') or x.get('stars'):
+            read.update(names)
+        if x.get('feedback')=='没兴趣': ignored.update(names)
+        for feature in (x.get('language'),x.get('subject'),x.get('kind')):
+            if feature: weights[feature]=weights.get(feature,0)+preference(x)
     candidates.sort(key=lambda x: (not x.get('ready'),bool(x.get('notice')),not x.get('intro')))
     result=[]
     who=None
+    groups={}
+    ids=set()
+    series=set()
     for x in candidates:
         person=next((p for p in decorate(x)['people'] if p['key']==key),None)
-        if not person: continue
+        if not person or x['id'] in ids: continue
+        ids.add(x['id'])
         who=who or person
+        if x.get('series'):
+            if x['series'] in series: continue
+            series.add(x['series'])
         names=work_names(x)
-        if not names.isdisjoint(seen): continue
-        seen.update(names)
-        # Only return fields needed to open the work. No reviews, positions or private links.
+        # IDs remain edition-specific. Share the preferred edition key across
+        # matching titles, keeping shorts distinct from their parent volume.
+        category='comic' if x.get('kind')=='comic' else 'short' if x.get('short') or x.get('origin')=='wiki' or x.get('source')=='维基文库' else 'book'
+        aliases=[(category,n) for n in sorted(names) if n]
+        group=next((groups[a] for a in aliases if a in groups),x['id'])
+        for alias in aliases: groups.setdefault(alias,group)
+        if not full and group!=x['id']: continue
         display={k:x[k] for k in ('id','kind','fmt','title','shortTitle','series','intro','author','source',
                  'language','format','origin','people','edition','ready','notice','versionLabel','issued','category',
                  'subject','publisher','isbn','provider','cover','motif') if k in x}
-        result.append(dict(book=display,role=person['role'],recommend=bool(not x.get('notice') or x.get('issued')) and
-                           names.isdisjoint(done)))
-        if len(result)==80: break
+        consumed=not names.isdisjoint(read)
+        work=dict(book=display,role=person['role'],recommend=not x.get('notice') and not consumed and names.isdisjoint(ignored))
+        if full:
+            match=sum(weights.get(x.get(k),0) for k in ('language','subject','kind'))
+            work.update(group=group,category=category,consumed=consumed,affinity=max(-5,min(5,match)),
+                        alias=catalogue.ALIASES.get(x['title'],''),published=str(x.get('issued') or ''))
+            if scores and x.get('_ref'):
+                score=metadata('',int(time.time()//1800),x['_ref'])
+                if score.get('score') and score.get('count'):
+                    work.update(quality=score['score']/score['scale']*10)
+        result.append(work)
     if not who: raise HTTPException(404,'尚未收录这位作者的作品')
     return dict(**who,about=BIOS.get(who['name'],''),works=result)
 
@@ -245,6 +278,9 @@ def about(key):
     data=dict(info)
     if owned and owned.get('doubanSubject'):
         data['linkedSubject']=owned['doubanSubject']
+    if notice:
+        from .shelf import match_notices
+        match_notices([x],books)
     if row or notice:
         data['edition']=x
     data['people']=x['people']

@@ -55,3 +55,17 @@ def test_creator_prefers_annotated_edition_without_repeating_original(queue,monk
     assert [b['motif'] for b in info['otherWorks']]==['treasure']
     assert [w['book']['shortTitle'] for w in rows]==['化身博士','金银岛']
     assert len(client.post('/api/v1/catalogue',json={'q':'Jekyll'}).json()['results'])==2
+
+
+def test_full_author_index_includes_late_entries_and_version_identity(queue,monkeypatch):
+    client,_=queue
+    monkeypatch.setattr(discovery,'fetch',lambda url:b'{}')
+    by='Stevenson, Robert Louis, 1850-1894'
+    populate(*(catalogue.item('pg',str(70000+n),'Volume '+str(n),by,'en',n) for n in range(110)),
+             catalogue.item('pg','43','Volume 2',by,'en',500))
+    key=discovery.credits(by,'book')[0]['key']
+    rows=client.get('/api/v1/creator',params={'key':key,'full':True,'scores':True}).json()['works']
+    assert len(rows)==111 and len({r['group'] for r in rows})==110
+    assert len({r['group'] for r in rows if r['book']['title']=='Volume 2'})==1
+    assert any(r['book']['title']=='Volume 109' for r in rows)
+    assert not any({'position','url','review','stars','doubanSubject'} & r['book'].keys() for r in rows)

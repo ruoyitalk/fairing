@@ -119,8 +119,8 @@ def portrait(filename:str):
 
 
 @api.get('/creator')
-def creator(key:str):
-    return discovery.author(key)
+def creator(key:str,full:bool=False,scores:bool=False):
+    return discovery.author(key,full=full,scores=scores)
 
 @api.get('/works/{key}/about')
 def about(key:str):
