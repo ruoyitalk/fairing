@@ -262,7 +262,7 @@ def prepare(items):
             continue
         # Apply feedback to precisely the edition the reader saw.
         option=known.get(key) or listing(edition)
-        option.update(edition=True,language=info['language'],format=info['format'])
+        option.update(edition=True,origin=edition['origin'],language=info['language'],format=info['format'])
         if edition['origin']=='pg':
             ref=edition['ref']
             if ref in SELECTION:

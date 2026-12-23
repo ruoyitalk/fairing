@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, Response
 
 from pydantic import BaseModel, Field
 
-from . import ratings, bookmarks, store, sources, orders, catalogue, translation, shelf, market, guide
+from . import discovery, ratings, bookmarks, store, sources, orders, catalogue, translation, shelf, market, guide
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import recommend, local_history
@@ -111,6 +111,14 @@ def add_context(item):
         return
 
 
+@api.get('/creator')
+def creator(key:str):
+    return discovery.author(key)
+
+@api.get('/works/{key}/about')
+def about(key:str):
+    return discovery.about(key)
+
 @api.get('/library')
 def library():
     items=store.catalogue()
@@ -137,7 +145,8 @@ def library():
     for item in items:
         item['excerpt']=item['excerpt'][:145]
     weekly=edition(day)
-    return {'items':items,'offers':offers,'catalogue':catalogue.overview(),'market':market.overview(),
+    discover=discovery.prepare(items,offers)
+    return {'items':items,'offers':offers,'discover':discover,'catalogue':catalogue.overview(),'market':market.overview(),
             'picks':selected,'readingOrder':order,'today':day,'sources':feeds,'weekly':weekly}
 
 @api.get('/labs/{key}/download')
@@ -168,16 +177,21 @@ def catalogue_search(query:CatalogueQuery):
         items=shelf.notice_candidates()
         rows=market.find(query.q,query.view,query.kind,query.offset,19,query.category)
         shelf.match_notices(rows,items)
+        for row in rows: discovery.decorate(row)
         return {'results':rows[:18],'more':len(rows)>18,'counts':catalogue.stats()}
-    editions=catalogue.find(query.q,query.kind,query.origin,query.offset,limit=19,
-                            exact=query.exact,language=query.language,recent=query.view=='recent')
-    result={'results':[catalogue.public(row) for row in editions[:18]],
+    if not (query.q or query.kind or query.origin or query.exact or query.view):
+        editions=discovery.browse(query)
+    else:
+        term='小辣椒与萝卜头' if query.q=='小萝卜头' and not query.exact else query.q
+        editions=catalogue.find(term,query.kind,query.origin,query.offset,limit=19,
+                                exact=query.exact,language=query.language,recent=query.view=='recent')
+    result={'results':[discovery.public(row) for row in editions[:18]],
             'more':len(editions)>18,'counts':catalogue.stats()}
     if query.q and not (query.offset or query.view or query.exact or query.origin or query.language):
         extra=market.find(query.q,kind=query.kind,limit=6)
         if extra:
             shelf.match_notices(extra,shelf.notice_candidates())
-        result['notices']=extra
+        result['notices']=[discovery.decorate(x) for x in extra]
     return result
 
 class Selection(BaseModel):

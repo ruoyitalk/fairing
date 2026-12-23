@@ -414,3 +414,12 @@ button.result-name{display:inline;text-align:left;min-height:32px;font-weight:60
 .rating-stars button.quiet {min-height:44px;min-width:44px}
 .rating-stars button[aria-pressed] {font-size:29px;color:#ffce76}
 .rating-stars small,.rating-stars button:last-child {font-size:13px;color:var(--soft)}
+.language-choice{display:flex;align-items:center;gap:2px}
+.language-choice button.quiet{font-size:14px;min-width:44px;min-height:44px;padding:4px 9px;border-radius:15px;color:var(--soft)}
+.language-choice button[aria-pressed=true]{background:var(--mist);color:var(--accent);font-weight:600}
+.edition-note{display:block;font-size:14px;line-height:1.6;color:#d7dbdf;margin-top:6px;overflow-wrap:anywhere}
+.public-rating{font-size:14px;font-weight:600;line-height:1.6;color:#ffda89}
+.series-list{margin:8px 0 16px}
+.series-list summary{line-height:48px;color:var(--accent);cursor:pointer}
+.front .suggestions>.swap{margin:0 auto;display:block;min-height:44px}
+.front .sub{flex-wrap:wrap;gap:6px}

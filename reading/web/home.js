@@ -23,7 +23,7 @@ async function api(route,body,options={}){
 }
 async function refresh(){
   const d=await api('/library');
-  weekly=d.weekly;
+  weekly=d.weekly;discovery=d.discover;
   items=d.items;offers=d.offers||[];catalogue=d.catalogue||{};market=d.market||{};
   byId=Object.fromEntries([...offers,...items].map(x=>[x.id,x]));
   picks=d.picks.map(k=>byId[k]);
@@ -45,7 +45,58 @@ const lang=value=>({en:'英文',eng:'英文',fr:'法文',de:'德文',es:'西班�
 const state=x=>x.finished?'已读完':x.position?percent(x):x.favorite?'已收藏':x.want?'想读':!x.ready?'未入库':'';
 const moreButton=x=>`<button type="button" data-do="detail" data-id="${x.id}" class="quiet dots" aria-label="${title(x)}的详情与反馈">···</button>`;
 const paper=x=>x.kind==='article';
-let round=0;
+let round=0, discovery, preferences={language:'mixed',following:[]}, followed=[], prefTicket=0;
+const showLanguage=x=>preferences.language==='mixed'||(preferences.language==='en'?['en','eng','英文'].includes(x.language):x.language==='中文');
+const personLabel=x=>x.people?.map(p=>p.name).join('、')||credit(x);
+const seriesTitle=x=>esc(x.series||displayTitle(x));
+const prefValues={mixed:'中英',zh:'中文',en:'英文'};
+async function updatePreferences(redraw=true){
+  if(!window.Shuying.people)return;
+  const ticket=++prefTicket;
+  try{
+    const state=await window.Shuying.people.request('?scope=books');
+    if(ticket!==prefTicket||!state.following)return;
+    preferences=state;followed=(state.suggestions||[]).filter(w=>w.book);
+    if(redraw&&page==='home'&&!document.body.classList.contains('reading'))draw()
+  }catch{}
+}
+function openSuggested(x){
+  const local=localEdition(x);
+  if(local)return detail(local);
+  if(x.ready&&byId[x.id])return detail(byId[x.id]);
+  if(!byId[x.id])byId[x.id]=x;
+  previewBook(x)
+}
+window.Shuying.openBook=openSuggested;
+window.addEventListener('sy-follow',()=>updatePreferences());
+function bookAbout(x){
+  if(!window.Shuying.people||x.kind==='article')return;
+  const lead=panel.querySelector('.summary');
+  if(!lead)return;
+  const creditBox=document.createElement('div');
+  const links=people=>creditBox.replaceChildren(window.Shuying.people.credits(people));
+  lead.after(creditBox);links(x.people||[]);
+  api('/works/'+encodeURIComponent(x.id)+'/about').then(facts=>{
+    if(!lead.isConnected)return;
+    if(facts.people?.length)links(facts.people);
+    if(facts.summary)lead.textContent=facts.summary;
+    if(facts.score&&facts.count){
+      const rating=document.createElement('p');rating.className='public-rating';
+      rating.textContent=facts.provider+' '+facts.score.toFixed(1)+' / '+facts.scale+' · '+count(facts.count)+' 人评价';
+      lead.before(rating)
+    }
+    if(facts.chapters?.length){
+      const chapters=document.createElement('details'),caption=document.createElement('summary');
+      chapters.className='series-list';caption.textContent=facts.hasMoreChapters?'选集 · 更多可在找书中查看':'选集 · 共 '+facts.chapters.length+' 集';chapters.append(caption);
+      for(const part of facts.chapters){
+        const button=document.createElement('button');button.className='sy-credit';
+        button.textContent=(x.id===part.id?'✓ ':'')+part.title.split(' · ').at(-1);
+        button.onclick=()=>openSuggested(part);chapters.append(button)
+      }
+      creditBox.after(chapters)
+    }
+  }).catch(()=>{})
+}
 function cover(x){
   const tone=(parseInt(x.id.slice(-3),16)||0)%6;
   return `<span class="binding tone-${tone}"><span class="type-cover" aria-hidden="true">${title(x)}</span>
@@ -96,11 +147,11 @@ function feature(x,resuming){
     <span class="read-now">${label}<span aria-hidden="true">→</span></span></span></button>${tool}</div>`
 }
 function teaser(x){
-  const tag=paper(x)?'文章':x.ready?'书籍':'书目简介';
+  const tag=paper(x)?'文章':[x.versionLabel||lang(x.language),x.subject||x.topic||(x.kind==='comic'?'漫画':x.ready?'书籍':'书目简介')].filter(Boolean).join(' · ');
   const line=x.passage||x.intro;
   return `<article class="suggestion"><button class="quiet suggestion-open" data-do="${x.ready?'read':'detail'}" data-id="${x.id}">
-    ${artwork(x)}<span class="snippet"><small>${esc([tag,credit(x)].filter(Boolean).join('　'))}</small>
-      <strong dir="auto">${title(x)}</strong>
+    ${artwork(x)}<span class="snippet"><small>${esc([tag,personLabel(x)].filter(Boolean).join('　'))}</small>
+      <strong dir="auto">${seriesTitle(x)}</strong>
       ${line&&line!==x.title?`<span dir="auto" class="snippet-text">${esc(line)}</span>`:''}</span></button>
     ${moreButton(x)}</article>`
 }
@@ -115,23 +166,35 @@ function article(x){
 }
 const stories=data=>`<div class="stories">${data.map(article).join('')}</div>`;
 function daily(){
-  const front=frontPage(picks,ranked,0,36,offers.filter(x=>!keyById(x.id)),today);
+  const chosen=discovery?discovery.map(id=>byId[id]).filter(Boolean):offers;
+  const front=frontPage(picks,ranked,0,36,chosen.filter(x=>!keyById(x.id)&&showLanguage(x)),today);
+  const language='<div class="language-choice" role="group" aria-label="推荐书目语言">'+Object.entries(prefValues).map(([id,name])=>
+    '<button type="button" class="quiet" data-do="pref" data-id="'+id+'" aria-pressed="'+(id===preferences.language)+'">'+name+'</button>').join('')+'</div>';
+  const suggestions=followed.filter(w=>!localEdition(w.book)?.position&&!keyById(w.book.id));
+  const followRows=suggestions.slice(0,3).map(w=>'<button class="sy-credit" data-do="follow-book" data-id="'+esc(w.book.id)+'">'+seriesTitle(w.book)+'<small>'+esc([w.reason,w.book.versionLabel].filter(Boolean).join(' · '))+'</small></button>').join('');
   const current=resumeRows(items);
   const arrivals=arrivalList(items,requests);
   const arrivalText=arrivals.some(x=>x.options)?' 本想读的书有同名版本，去核对':' 本想读的书有了可读版本';
-  const candidates=front.books.filter(x=>x.ready&&!x.dismissed&&!x.image_pages&&['text','epub'].includes(x.fmt)).slice(0,2)
+  const candidates=front.books.filter(x=>showLanguage(x)&&x.ready&&!x.dismissed&&!x.image_pages&&['text','epub'].includes(x.fmt)).slice(0,2)
     .concat(front.articles.filter(x=>x.passage&&!x.dismissed));
   const lead=!current.length&&candidates.length?candidates[round%candidates.length]:null;
-  const books=front.books.filter(x=>x.id!==lead?.id);
+  const books=front.books.filter(x=>x.id!==lead?.id&&showLanguage(x)&&!suggestions.some(w=>w.book.id===x.id));
   const news=front.articles.filter(x=>x.id!==lead?.id);
-  const rows=books.length?[books[round%books.length]]:[];
-  for(let i=0;i<Math.min(2,news.length);i++)rows.push(news[(round*2+i)%news.length]);
-  const swap=books.length>1||news.length>2||lead&&candidates.length>1?action('rotate','换一组','','quiet swap'):'';
+  const cn=books.filter(x=>x.versionLabel==='中文'),en=books.filter(x=>x.versionLabel==='英文版');
+  const rows=preferences.language==='mixed'&&cn.length&&en.length
+    ?[cn[round%cn.length],en[round%en.length]]
+    :Array.from({length:Math.min(2,books.length)},(_,i)=>books[(round+i)%books.length]);
+  const headlines=news.slice(0,3);
+  const swap=books.length>2||lead&&candidates.length>1?action('rotate','换一组','','quiet swap'):'';
   return `<h1 class="sr-only">阅读</h1><div class="front">
     ${current.length?`<section class="continue" aria-label="继续读"><div class="recent-work">${current.slice(0,3).map(x=>feature(x,true)).join('')}</div>
       ${current.length>1?link('/shelf?filter=在读','全部在读 · '+current.length):''}</section>`:lead?feature(lead,false):''}
     ${arrivals.length?`<div class="arrivals">${link('/shelf?filter=想读',arrivals.length+arrivalText)}</div>`:''}
-    ${rows.length?`<section class="suggestions">${sub('推荐',swap)}${rows.map(teaser).join('')}</section>`:''}
+    <section class="suggestions">${sub('发现好书',language)}
+      ${rows.length?rows.map(teaser).join(''):'<p class="muted">暂时没有符合语言偏好的新书。</p>'}
+      ${books.length>2?swap:''}</section>
+    ${followRows?`<section>${sub('关注的人')}${followRows}</section>`:''}
+    ${headlines.length?`<section class="suggestions">${sub('精选文章')}${headlines.map(teaser).join('')}</section>`:''}
     <div class="head">${link('/search','找书和漫画')}${link('/articles','全部文章')}</div>
   </div>`
 }
@@ -229,15 +292,15 @@ function editionRow(d){
   const saved=localEdition(d)||byId[d.id]||d;
   const rank=d.place?`<span class="rank">${String(d.place).padStart(2,'0')}</span>`:'';
   const desc=d.notice?noticeLine(d):[d.subject,d.format,d.issued&&marketView==='recent'?d.issued+' 收录':''].filter(Boolean).join(' · ');
-  const meta=[d.author,!d.notice?lang(d.language):'',desc].filter(Boolean).join(' · ');
+  const meta=[personLabel(d),!d.notice?d.versionLabel||lang(d.language):'',desc].filter(Boolean).join(' · ');
   const origin=['isbn','hk','novels','nonfiction'].includes(d.provider)?d.source:'';
   const status=!marketView&&d.notice?[origin,label({...d,want:saved.want})].filter(Boolean).join(' · '):'';
   return `<article class="edition book-result">
-    <div>${rank}<button type="button" class="quiet result-name" data-do="preview-book" data-id="${d.id}">${title(d)}</button>
+    <div>${rank}<button type="button" class="quiet result-name" data-do="preview-book" data-id="${d.id}">${!query&&!catalogueOrigin&&!resolving&&!catalogueKind?seriesTitle(d):title(d)}</button>
     ${d.shortTitle&&d.shortTitle!==d.title?`<small class="origin-title">${esc(d.title)}</small>`:''}
-    <small>${esc(meta)}</small>${status?`<small>${esc(status)}</small>`:''}
+    <small>${esc(meta)}</small>${d.intro?`<span class="edition-note">${esc(d.intro)}</span>`:''}${status?`<small>${esc(status)}</small>`:''}
     ${d.shorts?action('version','查看同名单篇',d.id,'quiet related-story'):''}</div>
-    <div class="offer">${offer(d)}${skipButton(saved)}</div></article>`
+    <div class="offer">${d.series&&!query&&!catalogueOrigin&&!resolving&&!catalogueKind?action("preview-book","选集",d.id,"quiet"):offer(d)}${skipButton(saved)}</div></article>`
 }
 function drawEditions(){
   const el=$('#editions');if(!el)return;
@@ -410,6 +473,7 @@ function previewBook(x){
     ${x.notice&&saved.want&&(version||x.readable)?action('watch','取消提醒',x.id,'quiet'):''}
     ${x.requestable&&!version&&!x.readable?action('order-work','请求自动下载',x.id,'secondary'):''}</div>
     ${creditLink}`)
+  bookAbout(x);
 }
 async function bookRating(x,box){
   const path='/works/'+encodeURIComponent(x.id)+'/rating';
@@ -458,6 +522,7 @@ function detail(x){
     ${full}
     ${x.kind==='article'||(x.feedback&&x.feedback!=='没兴趣')?'<details class="reading-choices"><summary>推荐偏好</summary><div class="actions opinions">'+feedback.map((v,i)=>action('rate'+i,v,x.id,'quiet'+(x.feedback===ratings[i]?' chosen':''))).join('')+'</div></details>':''}</details>
     <hr><small>${esc(x.source)}　${esc(x.day)}　${source}</small>`)
+  bookAbout(x);
   const box=panel.querySelector('.book-rating');if(box)bookRating(x,box);
 }
 const ratings=['喜欢','收获','没兴趣','太啰嗦','不喜欢文风'];
@@ -545,6 +610,18 @@ async function openWork(id,preview=false,review=false){
 }
 async function handle(el){
   const {do:op,id}=el.dataset,x=byId[id];
+  if(op==='follow-book'){const work=followed.find(w=>w.book.id===id);if(work)openSuggested(work.book);return}
+  if(op==='pref'){
+    if(id===preferences.language)return;
+    el.disabled=true;
+    try{
+      const state=await window.Shuying.people.request();
+      ++prefTicket;
+      preferences=await window.Shuying.people.request('',{revision:state.revision,language:id});
+      followed=[];round=0;draw();updatePreferences()
+    }catch(e){warn(e.message);updatePreferences()}finally{el.disabled=false}
+    return
+  }
   if(op==='rotate'){
     round++;draw();
     $('.swap')?.focus({preventScroll:true});
@@ -674,7 +751,12 @@ async function start(){
   if(searchTerm&&path==='/search')query=searchTerm.trim().slice(0,60);
   draw();
   await updateOrders().catch(()=>{});
-  if(id&&path.startsWith('/shelf')){
+  updatePreferences();
+  const selected=params.get('edition');
+  if(selected&&/^[a-zA-Z0-9_-]{1,100}$/.test(selected)){
+    if(byId[selected])openSuggested(byId[selected]);
+    else try{const facts=await api('/works/'+selected+'/about');if(facts.edition)openSuggested(facts.edition)}catch(e){warn(e.message)}
+  }else if(id&&path.startsWith('/shelf')){
     await openWork(id).catch(e=>warn(e.message))
   }else if(resolve&&path==='/search'){
     const job=keyById(resolve);
