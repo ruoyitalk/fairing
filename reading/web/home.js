@@ -36,6 +36,7 @@ const label=x=>x.fmt==='text'&&x.kind==='book'?(x.source==='维基文库'?'单�
 const percent=x=>x.position?.percent>=100?'已到末页':Math.max(0,Math.min(99,Math.round(x.position?.percent||0)))+'%';
 const title=x=>esc(displayTitle(x));
 const credit=x=>x.kind==='article'?x.source:x.author||x.source;
+const detailInfo=x=>x.people?.length?esc(label(x)):info(x);
 const info=x=>esc([...new Set([credit(x),x.kind==='article'?x.author:'',label(x)].filter(Boolean))].join(' · '));
 const readLabel=x=>x.finished?'从头重读':x.position?'继续阅读':'开始阅读';
 const heading=(s,right='')=>`<div class="head"><h1>${s}</h1>${right}</div>`;
@@ -73,7 +74,7 @@ function bookAbout(x){
   if(!window.Shuying.people||x.kind==='article')return;
   const lead=panel.querySelector('.summary');
   if(!lead)return;
-  const creditBox=document.createElement('div');
+  const creditBox=document.createElement('div');creditBox.className='book-credits';
   const links=people=>creditBox.replaceChildren(window.Shuying.people.credits(people));
   lead.after(creditBox);links(x.people||[]);
   api('/works/'+encodeURIComponent(x.id)+'/about').then(facts=>{
@@ -463,8 +464,8 @@ function previewBook(x){
       x.intro||'下载并校验完成后，就能在书架打开。';
   const choice=choices?'':version&&!x.readable&&!saved.readable?offer(version):offer(x);
   const creditLink=x.url?`<hr><small><a target="_blank" rel="noreferrer" href="${esc(x.url)}">${esc(x.source)} ↗</a>${x.firstSeen?' · 本站首次收录 '+esc(x.firstSeen):''}</small>`:'';
-  modal(x.notice?'书目信息':'书籍版本',`<h2>${title(x)}</h2>
-    <small>${esc([x.author,meta].filter(Boolean).join(' · '))}</small>
+  modal(x.notice?'书目信息':x.kind==='comic'?'漫画':'书籍版本',`<h2>${title(x)}</h2>
+    <small>${esc([x.people?.length?'':x.author,meta].filter(Boolean).join(' · '))}</small>
     ${x.isbn?`<p><small>ISBN　${esc(x.isbn)}</small></p>`:''}
     <p class="summary">${esc(note)}</p>
     ${shorts.map(v=>`<p>${esc([v.title,v.author,v.source,v.format].filter(Boolean).join(' · '))} ${v.readable?action('read','阅读单篇',v.id):offer(v,'下载单篇')}</p>`).join('')}
@@ -504,7 +505,7 @@ function detail(x){
   const feedback=['喜欢','有收获','不感兴趣','太啰嗦','不喜欢文风'];
   const source=x.url?`<a target="_blank" rel="noopener noreferrer" href="${esc(x.url)}">查看来源 ↗</a>`:'';
   const full=displayTitle(x)===x.title?'':`<details><summary>完整书名</summary><p class="original-title">${esc(x.title)}</p></details>`;
-  modal([kinds[x.kind],x.topic].filter(Boolean).join(' · '),`${paper(x)?'':cover(x)}<h2>${title(x)}</h2><small>${info(x)}</small>
+  modal([kinds[x.kind],x.topic].filter(Boolean).join(' · '),`${paper(x)?'':cover(x)}<h2>${title(x)}</h2><small>${detailInfo(x)}</small>
     <p class="summary">${esc(x.intro||x.excerpt||(x.fmt==='pdf'?'PDF 原文件，可直接翻页阅读。':x.image_pages?'图版书，可直接翻页。':x.fmt==='wanted'?'只有书目信息。可以提交找书请求，找到后才会入库。':!x.ready?'获取成功后，正文会出现在书架上。':''))}</p>
     <div class="actions">${x.ready?action(x.finished?'review':'read',x.finished?'再读一次':readLabel(x),x.id,''):keyById(x.id)?link('/requests',verbs[keyById(x.id).status]||'查看进度'):action('order-work','获取',x.id,'')}
     ${!x.ready&&!x.want&&!x.finished&&!keyById(x.id)?action('want','想读',x.id,'quiet'):''}</div>

@@ -423,3 +423,9 @@ button.result-name{display:inline;text-align:left;min-height:32px;font-weight:60
 .series-list summary{line-height:48px;color:var(--accent);cursor:pointer}
 .front .suggestions>.swap{margin:0 auto;display:block;min-height:44px}
 .front .sub{flex-wrap:wrap;gap:6px}
+
+#panel .book-credits .sy-byline{gap:4px 16px;margin:12px 0}
+#panel .book-credits .sy-person{flex-direction:row;align-items:center;justify-content:flex-start;gap:10px}
+#panel .book-credits .sy-person small{flex-shrink:0}
+#panel .summary{clear:both;line-height:1.7}
+#panel .public-rating{margin:8px 0 0;line-height:1.55}
