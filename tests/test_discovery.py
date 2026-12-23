@@ -38,7 +38,8 @@ def test_author_identity_and_edition_score(monkeypatch):
     assert 'score' not in discovery.pack('','source',4,0,5)
 
 
-def test_creator_prefers_annotated_edition_without_repeating_original(queue):
+def test_creator_prefers_annotated_edition_without_repeating_original(queue,monkeypatch):
+    monkeypatch.setattr(discovery,"fetch",lambda url:b"{}")
     client,_=queue
     by='Stevenson, Robert Louis, 1850-1894'
     populate(catalogue.item('pg','9990','Jekyll',by,'en',1),
@@ -46,5 +47,11 @@ def test_creator_prefers_annotated_edition_without_repeating_original(queue):
              catalogue.item('pg','120','Treasure Island',by,'en',4))
     key=discovery.credits(catalogue.author_name(by),'book')[0]['key']
     rows=client.get('/api/v1/creator',params={'key':key}).json()['works']
+    photo=rows[0]['book']['people'][0]['photo']
+    assert client.get(photo.removeprefix('/cinema/reading')).headers['content-type']=='image/jpeg'
+    assert client.get('/api/v1/portraits/missing.jpg').status_code==404
+    assert 'photo' not in discovery.credits('Stevenson, Robert Louis, 1920-2001','book')[0]
+    info=client.get('/api/v1/works/'+rows[0]['book']['id']+'/about').json()
+    assert [b['motif'] for b in info['otherWorks']]==['treasure']
     assert [w['book']['shortTitle'] for w in rows]==['化身博士','金银岛']
     assert len(client.post('/api/v1/catalogue',json={'q':'Jekyll'}).json()['results'])==2

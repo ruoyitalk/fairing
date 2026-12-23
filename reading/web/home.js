@@ -84,7 +84,12 @@ function bookAbout(x){
     if(facts.score&&facts.count){
       const rating=document.createElement('p');rating.className='public-rating';
       rating.textContent=facts.provider+' '+facts.score.toFixed(1)+' / '+facts.scale+' · '+count(facts.count)+' 人评价';
-      lead.before(rating)
+      const heading=panel.querySelector('.book-heading');
+      if(heading)heading.append(rating);else lead.before(rating)
+    }
+    if(facts.otherWorks?.length&&window.Shuying.people.moreBooks){
+      const others=window.Shuying.people.moreBooks(facts.otherWorks);
+      panel.querySelector('[role=status]').before(others)
     }
     if(facts.chapters?.length){
       const chapters=document.createElement('details'),caption=document.createElement('summary');
@@ -97,6 +102,13 @@ function bookAbout(x){
       creditBox.after(chapters)
     }
   }).catch(()=>{})
+}
+function jacket(x){
+  return window.Shuying.people?.jacket?.(x).outerHTML||cover(x)
+}
+function bookHeading(x,meta){
+  const label='<h2>'+title(x)+'</h2><small>'+meta+'</small>';
+  return paper(x)?label:'<div class="book-banner">'+jacket(x)+'<div class="book-heading">'+label+'</div></div>'
 }
 function cover(x){
   const tone=(parseInt(x.id.slice(-3),16)||0)%6;
@@ -172,7 +184,7 @@ function daily(){
   const language='<div class="language-choice" role="group" aria-label="推荐书目语言">'+Object.entries(prefValues).map(([id,name])=>
     '<button type="button" class="quiet" data-do="pref" data-id="'+id+'" aria-pressed="'+(id===preferences.language)+'">'+name+'</button>').join('')+'</div>';
   const suggestions=followed.filter(w=>!localEdition(w.book)?.position&&!keyById(w.book.id));
-  const followRows=suggestions.slice(0,3).map(w=>'<button class="sy-credit" data-do="follow-book" data-id="'+esc(w.book.id)+'">'+seriesTitle(w.book)+'<small>'+esc([w.reason,w.book.versionLabel].filter(Boolean).join(' · '))+'</small></button>').join('');
+  const followRows=suggestions.slice(0,3).map(w=>'<button class="sy-credit follow-book" data-do="follow-book" data-id="'+esc(w.book.id)+'">'+jacket(w.book)+'<span>'+seriesTitle(w.book)+'<small>'+esc([w.reason,w.book.versionLabel].filter(Boolean).join(' · '))+'</small></span></button>').join('');
   const current=resumeRows(items);
   const arrivals=arrivalList(items,requests);
   const arrivalText=arrivals.some(x=>x.options)?' 本想读的书有同名版本，去核对':' 本想读的书有了可读版本';
@@ -464,8 +476,7 @@ function previewBook(x){
       x.intro||'下载并校验完成后，就能在书架打开。';
   const choice=choices?'':version&&!x.readable&&!saved.readable?offer(version):offer(x);
   const creditLink=x.url?`<hr><small><a target="_blank" rel="noreferrer" href="${esc(x.url)}">${esc(x.source)} ↗</a>${x.firstSeen?' · 本站首次收录 '+esc(x.firstSeen):''}</small>`:'';
-  modal(x.notice?'书目信息':x.kind==='comic'?'漫画':'书籍版本',`<h2>${title(x)}</h2>
-    <small>${esc([x.people?.length?'':x.author,meta].filter(Boolean).join(' · '))}</small>
+  modal(x.notice?'书目信息':x.kind==='comic'?'漫画':'书籍版本',`${bookHeading(x,esc([x.people?.length?'':x.author,meta].filter(Boolean).join(' · ')))}
     ${x.isbn?`<p><small>ISBN　${esc(x.isbn)}</small></p>`:''}
     <p class="summary">${esc(note)}</p>
     ${shorts.map(v=>`<p>${esc([v.title,v.author,v.source,v.format].filter(Boolean).join(' · '))} ${v.readable?action('read','阅读单篇',v.id):offer(v,'下载单篇')}</p>`).join('')}
@@ -505,7 +516,7 @@ function detail(x){
   const feedback=['喜欢','有收获','不感兴趣','太啰嗦','不喜欢文风'];
   const source=x.url?`<a target="_blank" rel="noopener noreferrer" href="${esc(x.url)}">查看来源 ↗</a>`:'';
   const full=displayTitle(x)===x.title?'':`<details><summary>完整书名</summary><p class="original-title">${esc(x.title)}</p></details>`;
-  modal([kinds[x.kind],x.topic].filter(Boolean).join(' · '),`${paper(x)?'':cover(x)}<h2>${title(x)}</h2><small>${detailInfo(x)}</small>
+  modal([kinds[x.kind],x.topic].filter(Boolean).join(' · '),`${bookHeading(x,detailInfo(x))}
     <p class="summary">${esc(x.intro||x.excerpt||(x.fmt==='pdf'?'PDF 原文件，可直接翻页阅读。':x.image_pages?'图版书，可直接翻页。':x.fmt==='wanted'?'只有书目信息。可以提交找书请求，找到后才会入库。':!x.ready?'获取成功后，正文会出现在书架上。':''))}</p>
     <div class="actions">${x.ready?action(x.finished?'review':'read',x.finished?'再读一次':readLabel(x),x.id,''):keyById(x.id)?link('/requests',verbs[keyById(x.id).status]||'查看进度'):action('order-work','获取',x.id,'')}
     ${!x.ready&&!x.want&&!x.finished&&!keyById(x.id)?action('want','想读',x.id,'quiet'):''}</div>

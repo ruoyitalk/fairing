@@ -111,6 +111,13 @@ def add_context(item):
         return
 
 
+@api.get('/portraits/{filename}')
+def portrait(filename:str):
+    if filename not in discovery.PORTRAITS.values():
+        raise HTTPException(404)
+    return FileResponse(Path(__file__).parent/'portraits'/filename)
+
+
 @api.get('/creator')
 def creator(key:str):
     return discovery.author(key)

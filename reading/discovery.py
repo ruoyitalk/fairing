@@ -30,6 +30,16 @@ NAMES = {
     'Christie, Agatha':'阿加莎·克里斯蒂', 'Gilman, Charlotte Perkins':'夏洛特·珀金斯·吉尔曼',
     'Twain, Mark':'马克·吐温', 'Alcott, Louisa May':'路易莎·梅·奥尔科特',
 }
+# Match the actual byline (including dates), never a fuzzy display name.
+PORTRAITS = {
+    'Stevenson, Robert Louis, 1850-1894':'stevenson.jpg',
+    'Doyle, Arthur Conan, 1859-1930':'doyle.png',
+    'Twain, Mark, 1835-1910':'twain.jpg',
+    'Austen, Jane, 1775-1817':'austen.jpg',
+    '鲁迅':'luxun.jpg',
+}
+MOTIFS = {store.uid('pg:'+ref):slug for ref,slug in
+          [('43','jekyll'),('120','treasure'),('421','kidnap')]}
 BIOS = {
     'David Revoy':'法国漫画家、插画师。《小辣椒与萝卜头》的作者和绘者，作品有多种语言版本。',
     '罗贯中':'元末明初小说家。《三国演义》将三国历史、传说和民间故事写成章回小说。',
@@ -51,13 +61,18 @@ def credits(byline,kind):
             '编者' if part.endswith('编') else '作者 / 绘者' if kind=='comic' else '作者')
         key='author:'+base64.urlsafe_b64encode(who.encode()).decode().rstrip('=')
         label=re.sub(r', (?:active )?-?[0-9]{3,4}.*$','',who)
-        people.append(dict(key=key,name=NAMES.get(label,label),role=role))
+        person=dict(key=key,name=NAMES.get(label,label),role=role)
+        if who in PORTRAITS:
+            person['photo']='/cinema/reading/api/v1/portraits/'+PORTRAITS[who]
+        people.append(person)
     return list({x['key']:x for x in people}.values())[:8]
 
 def decorate(item):
     if item.get('kind') not in ('book','comic'):
         return item
     item['people']=credits(item.get('author'),item['kind'])
+    if item.get('id') in MOTIFS:
+        item['motif']=MOTIFS[item['id']]
     lang=item.get('language','')
     if lang in ('eng','en','英文'):
         item['versionLabel']='英文版'
@@ -135,14 +150,14 @@ def work_names(x):
     return {catalogue.normalized(t) for t in (x.get('series'),x.get('shortTitle'),x['title']) if t}
 
 
-def author(key):
+def author(key,books=None):
     try:
         if not re.fullmatch('author:[A-Za-z0-9_-]{2,480}',key): raise ValueError()
         by=base64.urlsafe_b64decode(key[7:]+'===').decode()
         if not by or len(by)>120: raise ValueError()
     except ValueError:
         raise HTTPException(404,'没有找到这位作者')
-    books=local_books()
+    if books is None: books=local_books()
     candidates=[x for x in books if by in (x.get('author') or '') and x['ready']]
     if exists():
         with catalogue.database() as db:
@@ -169,7 +184,7 @@ def author(key):
         # Only return fields needed to open the work. No reviews, positions or private links.
         display={k:x[k] for k in ('id','kind','fmt','title','shortTitle','series','intro','author','source',
                  'language','format','origin','people','edition','ready','notice','versionLabel','issued','category',
-                 'subject','publisher','isbn','provider') if k in x}
+                 'subject','publisher','isbn','provider','cover','motif') if k in x}
         result.append(dict(book=display,role=person['role'],recommend=bool(not x.get('notice') or x.get('issued')) and
                            names.isdisjoint(done)))
         if len(result)==80: break
@@ -216,7 +231,8 @@ def about(key):
     if not re.fullmatch('[a-zA-Z0-9_-]{1,100}',key): raise HTTPException(404)
     row=catalogue.get(key) if exists() else None
     notice=market.get(key) if not row and exists() else None
-    owned=next((x for x in local_books() if x['id']==key),None)
+    books=local_books()
+    owned=next((x for x in books if x['id']==key),None)
     if not (row or notice or owned): raise HTTPException(404,'未找到作品')
     x=decorate(public(row) if row else notice or owned)
     ref=row['ref'] if row and row['origin']=='pg' else None
@@ -232,6 +248,17 @@ def about(key):
     if row or notice:
         data['edition']=x
     data['people']=x['people']
+    # Keep the series picker and purchase controls independent of this optional shelf.
+    creator=next((p for p in x['people'] if p['role'].startswith('作者')),None)
+    if creator and not x.get('series'):
+        try:
+            works=author(creator['key'],books)['works']
+        except HTTPException as exc:
+            if exc.status_code!=404: raise
+        else:
+            names=work_names(x)
+            data['otherWorks']=[w['book'] for w in works if w['book']['id']!=key
+                                and names.isdisjoint(work_names(w['book']))][:3]
     if not data.get('summary'):
         hook=SELECTION[ref][2] if ref in SELECTION else ''
         data['summary']=x.get('intro') or hook or ((owned or {}).get('excerpt') or '')[:220]
