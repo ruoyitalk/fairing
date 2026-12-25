@@ -187,7 +187,13 @@ export async function openReader(x,preview,api,warn,after) {
           if(!x.review&&unit===total-1)votes.prepend(finishButton());
           content.append(votes)
         }
-        if(!simple)setPassage(data.text,unit,data.publicRevision);
+        if(!simple){
+          setPassage(data.text,unit,data.publicRevision);
+          if(content.fraction){
+            $('#translate').textContent='选段';
+            $('#translate').hidden=content.dataset.view==='zh'
+          }
+        }
         sc.replaceChildren(content);
       }else if(mode==='pdf'){
         pdfjs??=await import(vendor('pdf.min.mjs'));
@@ -212,7 +218,7 @@ export async function openReader(x,preview,api,warn,after) {
         sc.replaceChildren(img)
       }
       if(!preview&&!x.review&&mode!=='text'&&unit===total-1)sc.append(finishButton());
-      nav();sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight);
+      nav();seek(offset);
       loaded=true;update(offset)
     }catch(e){if(active&&ticket===seq){sc.textContent='这一页未能打开，请重试或切换阅读模式。';nav();warn(e.message)}}
   }
@@ -258,7 +264,12 @@ export async function openReader(x,preview,api,warn,after) {
     if(mode==='epub')return rendition?.display(i);
     return display(i)
   }
-  const fraction=()=>clamp(sc.scrollTop/Math.max(1,sc.scrollHeight-sc.clientHeight));
+  function seek(offset){
+    const content=$('#prose');
+    if(content?.seek)content.seek(offset);
+    else sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight)
+  }
+  const fraction=()=>$('#prose')?.fraction?.()??clamp(sc.scrollTop/Math.max(1,sc.scrollHeight-sc.clientHeight));
   sc.onscroll=()=>{if(mode!=='epub'&&loaded)update(fraction())};
   $('#prev').onclick=()=>mode==='epub'?rendition?.prev():jump(unit-1);
   next.onclick=()=>mode==='epub'?(endOfBook?finish():rendition?.next()):jump(unit+1);
@@ -266,7 +277,7 @@ export async function openReader(x,preview,api,warn,after) {
     const offset=current?.offset??fraction();
     host.classList.toggle('focus',enabled);
     restore.hidden=!enabled;
-    if(mode!=='epub')sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight);
+    if(mode!=='epub')seek(offset);
     else rendition?.resize();
   }
   restore.onclick=()=>focusMode(false);
@@ -287,7 +298,7 @@ export async function openReader(x,preview,api,warn,after) {
     else if(mode==='text'&&loaded&&$('#prose')){
       const offset=current?.offset??fraction();
       $('#prose').style.setProperty('--size',font+'px');
-      sc.scrollTop=offset*Math.max(0,sc.scrollHeight-sc.clientHeight)
+      seek(offset)
     }else if(loaded)display(unit,fraction())
   }
   $('#smaller').onclick=()=>resize(-2);$('#larger').onclick=()=>resize(2);
@@ -295,7 +306,7 @@ export async function openReader(x,preview,api,warn,after) {
     const anchor=current?.offset??fraction();
     localStorage.setItem('reading-face',host.classList.contains('sans')?'serif':'sans');
     fontFamily();
-    if(loaded&&mode==='text')sc.scrollTop=anchor*Math.max(0,sc.scrollHeight-sc.clientHeight)
+    if(loaded&&mode==='text')seek(anchor)
   };
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()},{signal});
   window.addEventListener('pagehide',flush,{signal});

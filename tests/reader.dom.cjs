@@ -340,3 +340,32 @@ test('reader follows system until the user explicitly picks paper and does not a
   assert.equal($('#prose').querySelector('p').textContent,read(1).text);
   $('#exit').click()
 });
+
+test('English sentences keep scalar IDs, figures, consent, cached modes and contextual help',async t=>{
+  const $=environment(t),calls=[];
+  const {prose,illustrate}=await import('../reading/web/parallel.js');
+  const sc=document.createElement('div'),content=document.createElement('article');
+  content.id='prose';document.body.append(sc);sc.append(content);
+  const data={toc:['Story'],text:'🌍 It rained. We left.',publicRevision:'a'.repeat(64),
+    sentences:[{start:0,end:12,batch:0},{start:13,end:21,batch:0}],
+    figures:[{id,at:13,width:10,height:10}]};
+  const lines=data.sentences.map((r,i)=>({...r,zh:['下雨了。','我们离开了。'][i]}));
+  const api=async(path,args)=>{calls.push(args);return {lines,hint:'主干是 We left。'}};
+  window.confirm=()=>false;
+  const setup=()=>{prose(content,sc,data,0,api,work,new AbortController().signal);illustrate(content,data,work)};
+  setup();
+  const choose=view=>content.querySelector('button[data-view="'+view+'"]').click();
+  choose('both');assert.equal(calls.length,0);
+  window.confirm=()=>true;choose('both');
+  await until(()=>$('.line-zh')?.textContent);
+  assert.equal(calls[0].end,21);assert.equal(calls[0].mode,'parallel');
+  assert.equal($('.line-zh').textContent,'下雨了。');
+  const en=$('p[data-start="14"]');
+  assert.equal(en.textContent,'We left.');en.click();
+  await until(()=>$('.sentence-note')?.textContent.includes('主干'));
+  assert.equal(calls[1].mode,'explain');assert.equal(calls[1].start,13);
+  choose('zh');assert.ok(en.hidden);assert.equal($('figure').nextSibling,en.parentNode);
+  choose('en');assert.equal($('.line-zh').hidden,true);
+  choose('both');content.replaceChildren();data.sentences=lines;setup();
+  assert.equal(content.dataset.view,'both');assert.equal(calls.length,2)
+});

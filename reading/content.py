@@ -370,6 +370,9 @@ def read(key:str,unit:int=0):
         content['figures']=illustrations.lookup(row)
     if translation.public_text(row):
         content['publicRevision']=translation.digest(content['text'])
+        lines=translation.lines(content['text'])
+        if lines:
+            content['sentences']=lines
         if row['fmt']=='epub':
             simple=guide.simplified_edition(row['title'],content['text'])
             if simple:

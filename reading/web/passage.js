@@ -120,13 +120,13 @@ export function enableTranslation(host,sc,api,path,warn){
     const tip=englishClue(piece);
     dialog.querySelector('h3').textContent=tip?'英文助读':'翻译';
     clue.textContent=tip;clue.hidden=!tip;
-    hint.hidden=!tip||!revision;hint.disabled=false;hint.textContent='讲解这句';
-    if(!/\s/.test(piece.trim()))hint.textContent='提示词义';
+    hint.hidden=!tip||!revision;hint.disabled=false;hint.textContent='句式解读';
+    if(!/\s/.test(piece.trim()))hint.textContent='语境释义';
     retry.hidden=true;
     select.value=language(piece);
     const native=typeof globalThis.Translator?.create==='function';
     select.hidden=Boolean(revision)||!native;
-    note.textContent=revision?'点击下方按钮后，才会将选段经家庭网关发给 OpenAI 或 DeepSeek。':
+    note.textContent=revision?'通过家庭网关处理公开选段。解读时会带上所在句和前一句。':
       native?'私人藏书仅在本机翻译，首次可能需要下载语言包。':'当前浏览器不支持本机翻译，可选中文字使用系统翻译。';
     submit.hidden=!revision&&!native;submit.disabled=false;
     submit.textContent=tip?'看译文':'翻译成中文';
@@ -146,7 +146,7 @@ export function enableTranslation(host,sc,api,path,warn){
       try{
         let output;
         if(revision){
-          const mode=isHint?'hint':'translate';
+          const mode=isHint?'explain':'translate';
           const response=await api(path+'/translation',{unit,start,end,revision,mode},{signal});
           output=isHint?response.hint:response.translation
         }else{
@@ -159,7 +159,7 @@ export function enableTranslation(host,sc,api,path,warn){
         result.textContent='';hint.hidden=true;
         if(isHint){
           clue.textContent=output;
-          note.textContent='AI 提示 · 试着自己读一遍，再对照译文。';
+          note.textContent='结合原文解读，含义以原文为准。';
           clue.scrollIntoView({block:'nearest'});
           return
         }

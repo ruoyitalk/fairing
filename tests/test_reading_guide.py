@@ -170,3 +170,51 @@ def test_topic_and_column_diversity_preserves_article_tail():
     recommend(rows,reading_order=ids)
     assert ids[1]=='14'
     assert len(ids)==len(set(ids))==len(rows)
+
+
+def test_sentence_spans_preserve_quotes_abbreviations_and_unicode():
+    from reading.sentences import layout,batches
+    pieces=['“Stop!” she said.', 'Dr. Wu spent $3.14 in the U.S. today.', '🌍 A new day!']
+    text=' '.join(pieces)+'\n\n'+'Long passage '*370
+    rows=layout(text)
+    assert [text[r['start']:r['end']] for r in rows[:3]]==pieces
+    assert all(g[-1]['end']-g[0]['start']<=1400 for g in batches(rows))
+    assert ''.join(text.split())==''.join(''.join(text[r['start']:r['end']].split()) for r in rows)
+    assert not layout('本书是中文书。')
+
+
+def test_parallel_round_trip_and_context(instance,monkeypatch):
+    calls=[]
+    answers=iter(['{"0":"漏了"}','{"0":"重复","0":"重复","1":"错位"}',
+                  '{"1":"我们回家了。","0":"下雨了。"}','回家。这里 went 是 go 的过去式。'])
+    def model(prompt):
+        calls.append(prompt)
+        return next(answers)
+    monkeypatch.setattr(translation.translator,'translation_available',lambda:True)
+    monkeypatch.setattr(translation.translator,'_call_gateway',model)
+    client=browser(instance)
+    url='https://aeon.co/essays/parallel-test'
+    text='🌧 It rained. We went home.'
+    key=store.uid(url)
+    with store.db() as c:
+        store.upsert(c,dict(id=key,kind='article',fmt='text',source='Aeon',title='Test article',
+                            url=url,body=text,excerpt=text))
+    route='/api/v1/works/'+key
+    def read():
+        return client.get(route+'/read').json()
+    chapter=read()
+    body=dict(unit=0,start=0,end=len(text),mode='parallel',revision=chapter['publicRevision'])
+    def send(**fields):
+        return client.post(route+'/translation',json=dict(body,**fields))
+    assert len(chapter['sentences'])==2 and not calls
+    assert send(end=4).status_code==409 and send(revision='0'*64).status_code==409
+    assert send().status_code==502 and send().status_code==502
+    assert read()['sentences']==chapter['sentences']
+    result=send().json()
+    assert result['cached'] is False
+    assert [r['zh'] for r in result['lines']]==['下雨了。','我们回家了。']
+    assert read()['sentences']==result['lines'] and send().json()['cached']
+    assert len(calls)==3
+    at=text.index('went')
+    assert send(start=at,end=at+4,mode='explain').json()['hint'].startswith('回家')
+    assert json.loads(calls[-1].splitlines()[-1])==dict(focus='went',context=text)

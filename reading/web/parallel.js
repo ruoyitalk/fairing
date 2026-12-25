@@ -1,3 +1,4 @@
+import {sentences} from './sentences.js';
 import {textParts} from './passage.js';
 import {base} from './routes.js';
 
@@ -31,7 +32,7 @@ export function illustrate(content,data,path){
     }
     const next=paragraphs[cursor];
     if(next){
-      next.before(figure);
+      (next.closest('.line-pair')||next).before(figure);
       const pair=next.closest('.pair');
       if(pair){
         // Move, never duplicate, the same figure when only Chinese is visible.
@@ -111,6 +112,9 @@ function original(node,source,offset,heading){
 export function prose(content,sc,data,unit,api,path,signal){
   const heading=data.toc[unit];
   const text=data.text;
+  if(data.publicRevision&&data.sentences?.length){
+    return sentences(content,sc,data,unit,api,path,signal)
+  }
   if(!englishText(text)){
     original(content,text,0,heading);
     return
@@ -137,7 +141,7 @@ export function prose(content,sc,data,unit,api,path,signal){
   const el=s=>bar.querySelector(s);
   const policy=el('.policy'),start=el('.start'),pause=el('.pause'),status=el('[role="status"]');
   const scope=data.toc.length>1?'本章':'整篇';
-  policy.textContent=revision?'点击后由 OpenAI 或 DeepSeek 翻译'+scope+'，保留原文':'仅在本机翻译'+scope+'，首次可能下载语言包';
+  policy.textContent=revision?'通过家庭网关翻译'+scope+'，保留原文':'仅在本机翻译'+scope+'，首次可能下载语言包';
   content.append(bar);
   const sections=translationParts(text);
   for(const part of sections){

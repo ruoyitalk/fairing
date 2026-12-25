@@ -440,3 +440,19 @@ button.sy-credit.follow-book{display:grid;grid-template-columns:52px minmax(0,1f
 .follow-book small{display:block;margin-top:4px}
 #panel .summary{clear:both;line-height:1.7}
 #panel .public-rating{margin:8px 0 0;line-height:1.55}
+
+#prose .sentence-tools{flex-wrap:wrap;gap:4px 10px}
+.sentence-tools button{min-height:40px}
+#prose .line-pair{margin:0 0 1.12em;line-height:1.6;text-align:start}
+#prose .line-pair p{margin:0}
+#prose .line-pair [lang=en]{cursor:pointer;border-radius:4px}
+#prose .line-pair [aria-expanded=true]{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+#prose[data-view=both] .line-zh{margin-top:.28em;color:color-mix(in srgb,var(--ink) 73%,var(--paper));font-size:.88em;line-height:1.72}
+#prose[data-view=en] .line-pair,#prose[data-view=en] .line-pair p:not([hidden]),
+#prose[data-view=zh] .line-pair,#prose[data-view=zh] .line-pair p:not([hidden]){display:inline;margin:0;line-height:inherit}
+#prose[data-view=en] .line-pair::after{content:" "}
+#prose:not([data-view=both]) .new-paragraph::before{content:"";display:block;height:.85em}
+#prose .sentence-note{font: .88em/1.75 system-ui,sans-serif;white-space:pre-line;margin:.65em 0 1em;padding:.85em 1em;background:color-mix(in srgb,var(--ink) 5%,var(--paper));border-radius:12px}
+#prose .sentence-note>button{float:right}
+#prose .sentence-note>div{margin-top:.4em}
+#prose .sentence-note div button{display:block;margin-top:.5em}
