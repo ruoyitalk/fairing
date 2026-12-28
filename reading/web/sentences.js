@@ -33,7 +33,17 @@ export function sentences(content,sc,data,unit,api,path,signal){
     en.onclick=()=>{if(!window.getSelection()?.toString())explain(row)};
     en.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();explain(row)}}
   }
-  const pending=()=>groups.find(g=>g.some(r=>!r.zh.textContent));
+  const incomplete=g=>g.some(r=>!r.zh.textContent.trim());
+  // Re-evaluate the visible source after each response. Work forward from
+  // the page being read, then wrap to the beginning. Keep server batch IDs.
+  function pending(){
+    const current=sc.scrollTop>0&&sc.clientHeight>0?first().batch:rows[0]?.batch;
+    const start=Math.max(0,groups.findIndex(g=>g[0].batch===current));
+    for(let n=0;n<groups.length;n++){
+      const group=groups[(start+n)%groups.length];
+      if(incomplete(group))return group;
+    }
+  }
   const saved=localStorage.getItem(preference)||'both';
   let mode=rows.some(r=>r.zh.textContent)&&['zh','both'].includes(saved)?saved:'en';
   let authorized=false,working=false,stop=false,active=null,details;
@@ -121,10 +131,12 @@ export function sentences(content,sc,data,unit,api,path,signal){
     if(working||signal.aborted)return;
     authorized=working=true;stop=false;
     pause.hidden=false;pause.textContent='暂停';
+    status.setAttribute('aria-label','已完成的翻译批次');
     try{
-      while(!stop&&pending()){
+      while(!stop){
         const group=pending();
-        status.textContent=(groups.indexOf(group)+1)+' / '+groups.length;
+        if(!group)break;
+        status.textContent=(groups.length-groups.filter(incomplete).length)+' / '+groups.length;
         const reply=await query(group[0],group.at(-1),'parallel');
         signal.throwIfAborted();
         if(reply.lines?.length!==group.length||!group.every((r,i)=>{

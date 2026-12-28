@@ -21,6 +21,8 @@ test('the shelf, search and article views keep the shared address and one progre
   let catalogue=[],rating={stamp:'version',local:{stars:0,review:''}};
   globalThis.fetch=async (url,opts)=>{
     calls.push([url,opts]);
+    if(url==='/cinema/v1/people?scope=books'&&(opts?.method||'GET')==='GET')
+      return Response.json({following:[],suggestions:[],language:'mixed'});
     if(url===base+'/api/v1/library')return Response.json({picks:[id],items:[
       {id,kind:'book',fmt:'epub',title:'远岛',ready:true,author:'方明',favorite:true,cover:true}
     ],sources:[],today:'2026-12-01',market:{}});
@@ -119,7 +121,9 @@ test('the shelf, search and article views keep the shared address and one progre
     assert.ok(w.document.title.endsWith('若呓书影'));
     assert.ok([...w.document.querySelectorAll('#app a')].every(a=>a.pathname.startsWith('/cinema/')));
   }
-  assert.ok(calls.every(([url])=>url.startsWith(base+'/api/v1/')));
+  const sharedPrefs=([url,opts])=>url==='/cinema/v1/people?scope=books'&&(opts?.method||'GET')==='GET';
+  if(process.env.SHUYING_SHARED)assert.ok(calls.some(sharedPrefs));
+  assert.deepEqual(calls.filter(c=>!c[0].startsWith(base+'/api/v1/')&&!sharedPrefs(c)),[]);
   assert.ok(calls.every(([,opts])=>opts?.method!=='POST'||opts.headers['X-Reading']==='1'));
   assert.equal(w.document.querySelectorAll('input[type=password]').length,0);
 });

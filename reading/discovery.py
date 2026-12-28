@@ -68,6 +68,8 @@ def credits(byline,kind):
     return list({x['key']:x for x in people}.values())[:8]
 
 def decorate(item):
+    if item.get('kind')=='article' and item.get('author'):
+        item['people']=credits(item['author'],'article')
     if item.get('kind') not in ('book','comic'):
         return item
     item['people']=credits(item.get('author'),item['kind'])
@@ -133,7 +135,11 @@ def prepare(items,offers):
     return [x['id'] for i in range(max(len(zh),len(other))) for x in zh[i:i+1]+other[i:i+1]]
 
 def local_books():
-    items=[x for x in store.catalogue() if x['kind'] in ('book','comic')]
+    from . import sources, previews
+    items=store.catalogue()
+    previews.enrich(items)
+    sources.attribute(items)
+    items=[x for x in items if x['kind'] in ('book','comic') or x['kind']=='article' and x.get('author')]
     ratings.enrich(items)
     for x in items:
         x['ready']=x['fmt'] not in ('listing','wanted')
@@ -202,20 +208,20 @@ def author(key,books=None,*,full=False,scores=False):
         names=work_names(x)
         # IDs remain edition-specific. Share the preferred edition key across
         # matching titles, keeping shorts distinct from their parent volume.
-        category='comic' if x.get('kind')=='comic' else 'short' if x.get('short') or x.get('origin')=='wiki' or x.get('source')=='维基文库' else 'book'
+        category='article' if x.get('kind')=='article' else 'comic' if x.get('kind')=='comic' else 'short' if x.get('short') or x.get('origin')=='wiki' or x.get('source')=='维基文库' else 'book'
         aliases=[(category,n) for n in sorted(names) if n]
         group=next((groups[a] for a in aliases if a in groups),x['id'])
         for alias in aliases: groups.setdefault(alias,group)
         if not full and group!=x['id']: continue
         display={k:x[k] for k in ('id','kind','fmt','title','shortTitle','series','intro','author','source',
                  'language','format','origin','people','edition','ready','notice','versionLabel','issued','category',
-                 'subject','publisher','isbn','provider','cover','motif') if k in x}
+                 'subject','publisher','isbn','provider','cover','motif','day') if k in x}
         consumed=not names.isdisjoint(read)
         work=dict(book=display,role=person['role'],recommend=not x.get('notice') and not consumed and names.isdisjoint(ignored))
         if full:
             match=sum(weights.get(x.get(k),0) for k in ('language','subject','kind'))
             work.update(group=group,category=category,consumed=consumed,affinity=max(-5,min(5,match)),
-                        alias=catalogue.ALIASES.get(x['title'],''),published=str(x.get('issued') or ''))
+                        alias=catalogue.ALIASES.get(x['title'],''),published=str(x.get('issued') or x.get('day') or ''))
             if scores and x.get('_ref'):
                 score=metadata('',int(time.time()//1800),x['_ref'])
                 if score.get('score') and score.get('count'):
@@ -274,7 +280,7 @@ def about(key):
         if match:
             ref=match[1]
     isbn=(notice or {}).get('isbn','').replace('-','')
-    info={} if (owned or {}).get('doubanSubject') else metadata(isbn,int(time.time()//1800),ref)
+    info=metadata(isbn,int(time.time()//1800),ref) if (isbn or ref) and not (owned or {}).get('doubanSubject') else {}
     data=dict(info)
     if owned and owned.get('doubanSubject'):
         data['linkedSubject']=owned['doubanSubject']

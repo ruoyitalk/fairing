@@ -60,6 +60,23 @@ def snapshot(db, key):
                 stamp=stamp, local=local)
 
 
+def state_notice(key, rev, target, response):
+    # The shared state endpoint also serves articles. Only an explicit, current
+    # book edit may produce a signal for the private Douban reconciler.
+    with store.db() as db:
+        row=db.execute("""SELECT s.finished,s.want,b.stars FROM works w
+                       JOIN state s ON s.work=w.id LEFT JOIN book_ratings b ON b.work=w.id
+                       WHERE w.id=? AND w.kind IN ('book','comic') AND w.active=1 AND s.rev=?""",
+                       (key,rev)).fetchone()
+    if row is None:
+        return
+    if target=='clear':
+        response.headers['X-Reading-Change']='clear'
+    elif target==('collect' if row['finished'] else 'wish' if row['want'] else ''):
+        response.headers['X-Reading-Change']='mark'
+        response.headers['X-Reading-Signal']=f"{target}:{row['stars'] or 0}"
+
+
 @api.get('/rating')
 def rating(key: str, subject: str = ''):
     with store.db() as db:
@@ -104,6 +121,8 @@ def update(key, edit, sync, response=None):
             raise HTTPException(409,'该豆瓣版本已关联另一本书')
         if response is not None and old['seen'] and edit.stars!=old['stars']:
             response.headers['X-Reading-Change']='mark' if edit.stars else 'clear'
+            if edit.stars:
+                response.headers['X-Reading-Signal']=f'collect:{edit.stars}'
         return snapshot(db,key)
 
 

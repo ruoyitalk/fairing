@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -227,8 +228,15 @@ def stage(ctx, previous, origin):
     old=Path.cwd().parent/previous
     for source in ['deploy/reading-runtime.py','reading/store.py','reading/orders.py','deploy/fairing-daily-run']:
         require((old/source).read_bytes()==Path(source).read_bytes(),'Unexpected storage or job change')
-    docker('build','--network','none','--pull=false','--force-rm','-f','deploy/Dockerfile.shuying',
-           '--build-arg','BASE='+base,'--build-arg','REVISION='+ctx['REV'],'-t',ctx['IMAGE'],'.')
+    pin=runpy.run_path('deploy/pdf-wheel.py')
+    payload=pin['verified'](sys.stdin.buffer)
+    with tempfile.TemporaryDirectory(prefix='shuying-build-') as temp:
+        context=Path(temp)/'source'
+        shutil.copytree(Path.cwd(),context,symlinks=True)
+        with (context/pin['WHEEL']).open('xb') as file:
+            file.write(payload)
+        docker('build','--network','none','--pull=false','--force-rm','-f','deploy/Dockerfile.shuying',
+               '--build-arg','BASE='+base,'--build-arg','REVISION='+ctx['REV'],'-t',ctx['IMAGE'],str(context))
     require(ctx['check_identity'](ctx['IMAGE']) == ctx['REV'], 'Wrong candidate')
     ctx['runtime']['run']('run','--rm','--network','none','--memory','3g','--cpus','2',
                         '--name','shuying-check-'+ctx['TAG'],ctx['IMAGE'],'python','-B','-m','pytest',

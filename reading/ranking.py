@@ -208,7 +208,7 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
         if strength:
             if d['topic']!='其他':
                 pref[kind,d['topic']]+=strength
-            by=d['source'] if kind=='article' else d.get('author')
+            by=d.get('author') or (d['source'] if kind=='article' else None)
             if by:
                 credit[kind,by]+=strength/4
             explicit.append((kind,guide.terms(d['title']),strength))
@@ -222,7 +222,7 @@ def recommend(items,date=None,*,reading_order=None,history=(),offers=None):
         base={'群像人生':6,'反转推理':5,'人物纪实':5,'商业兴衰':3,'历史社会':4,
               '行业现场':5,'科学与社会实验':4,'文学故事':4,'心理关系':3,
               '漫画':3,'实用新知':2}.get(d['topic'],0)
-        by=d['source'] if kind=='article' else d.get('author')
+        by=d.get('author') or (d['source'] if kind=='article' else None)
         base+=max(-6,min(5,pref[kind,d['topic']]))+max(-4,min(2,styles[kind,d['style']]))
         base+=max(-2,min(2,credit[kind,by]))
         base+= {'短句较多':2,'对话较多':2,'长句较多':-3}.get(d['style'],0)

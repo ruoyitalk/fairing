@@ -21,8 +21,13 @@ async function api(route,body,options={}){
   try{return await window.Shuying.response(base+'/api/v1'+route,request,body instanceof FormData?0:60000)}
   catch(e){if(e.status===401)location.reload();throw e}
 }
+let snapshot='', libraryRequest=0;
 async function refresh(){
-  const d=await api('/library');
+  const ticket=++libraryRequest;
+  const d=await api('/library'+(snapshot?'?since='+encodeURIComponent(snapshot):''));
+  if(ticket!==libraryRequest||d.unchanged&&snapshot&&d.snapshot===snapshot)return;
+  if(!Array.isArray(d.items))throw Error('书库响应不完整');
+  snapshot=d.snapshot||'';
   weekly=d.weekly;discovery=d.discover;
   items=d.items;offers=d.offers||[];catalogue=d.catalogue||{};market=d.market||{};
   byId=Object.fromEntries([...offers,...items].map(x=>[x.id,x]));
@@ -36,7 +41,7 @@ const label=x=>x.fmt==='text'&&x.kind==='book'?(x.source==='维基文库'?'单�
 const percent=x=>x.position?.percent>=100?'已到末页':Math.max(0,Math.min(99,Math.round(x.position?.percent||0)))+'%';
 const title=x=>esc(displayTitle(x));
 const credit=x=>x.kind==='article'?x.source:x.author||x.source;
-const detailInfo=x=>x.people?.length?esc(label(x)):info(x);
+const detailInfo=x=>paper(x)?esc([x.source,x.day,label(x)].filter(Boolean).join(' · ')):x.people?.length?esc(label(x)):info(x);
 const info=x=>esc([...new Set([credit(x),x.kind==='article'?x.author:'',label(x)].filter(Boolean))].join(' · '));
 const readLabel=x=>x.finished?'从头重读':x.position?'继续阅读':'开始阅读';
 const heading=(s,right='')=>`<div class="head"><h1>${s}</h1>${right}</div>`;
@@ -71,12 +76,13 @@ function openSuggested(x){
 window.Shuying.openBook=openSuggested;
 window.addEventListener('sy-follow',()=>updatePreferences());
 function bookAbout(x){
-  if(!window.Shuying.people||x.kind==='article')return;
+  if(!window.Shuying.people)return;
   const lead=panel.querySelector('.summary');
   if(!lead)return;
   const creditBox=document.createElement('div');creditBox.className='book-credits';
   const links=people=>creditBox.replaceChildren(window.Shuying.people.credits(people));
   lead.after(creditBox);links(x.people||[]);
+  if(paper(x)){if(!x.people?.length)creditBox.remove();return}
   api('/works/'+encodeURIComponent(x.id)+'/about').then(facts=>{
     if(!lead.isConnected)return;
     if(facts.people?.length)links(facts.people);
@@ -346,6 +352,7 @@ async function loadEditions(append=false){
     editions=append?[...new Map([...editions,...data.results].map(x=>[x.id,x])).values()]:data.results;
     moreEditions=data.more;
     if(!append)notices=data.notices||[];
+    resultAuthors(items.filter(x=>shownLocal.has(x.id)));
     drawEditions()
   }catch(e){
     if(tag===lookupSeq&&$('#editions'))$('#editions').innerHTML='<p class="empty">书目暂时无法加载。'+action('catalogue-reload','重试')+'</p>'
@@ -388,6 +395,21 @@ function search(){
   return window.Shuying.scopes('book').outerHTML+`<form id="find"><input id="query" type="search" maxlength="60" aria-label="书名、作者、文章或关键词" placeholder="书名、作者或关键词" value="${esc(query)}"><button>搜索</button></form>
     <section id="matches"></section>`
 }
+function resultAuthors(data){
+  const box=$('#search-authors');
+  if(!box||resolving||!window.Shuying.people)return;
+  box.replaceChildren();
+  const compact=s=>(s||'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
+  const term=compact(query);
+  if(!term)return;
+  const matches=new Map();
+  for(const x of [...data,...editions,...notices]){
+    for(const p of x.people||[]){
+      if(compact(p.name).includes(term)&&!matches.has(p.key))matches.set(p.key,p);
+    }
+  }
+  if(matches.size)box.append(window.Shuying.people.credits([...matches.values()].slice(0,3)));
+}
 function results(){
   const el=$('#matches');if(!el)return;
   const clean=t=>String(t).normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
@@ -396,12 +418,13 @@ function results(){
     (!catalogueKind||x.kind===catalogueKind)&&(clean([x.title,x.shortTitle,x.author,x.topic,x.source,x.excerpt].join(' ')).includes(q)||external.includes(x.id))):[];
   const home=data.filter(x=>x.ready), extras=data.filter(x=>!x.ready);
   shownLocal=new Set(home.map(x=>x.id));
-  el.innerHTML=(home.length?sub('可直接读')+group(home):'')+browseControls()+
+  el.innerHTML='<div id="search-authors"></div>'+(home.length?sub('可直接读')+group(home):'')+browseControls()+
     '<section id="editions"><p class="muted">正在查本地目录…</p></section>'+
     (q&&!resolving&&viewFor(marketView)==='available'?`<div class="actions">${action('lookup','查公开书目')}${action('wish','记为想读')}${action('import','导入文件')}</div>
         <p class="muted">点「查公开书目」才会把搜索词发给维基文库和 Open Library。书目信息不代表有可下载的版本。${esc(notice)}</p>`:'')+
     (extras.length?sub('相关书目')+group(extras):'');
   editions=[];notices=[];moreEditions=false;
+  resultAuthors(data);
   clearTimeout(inputTimer);lookupSeq++;inputTimer=setTimeout(loadEditions,query?140:0)
 }
 async function updateOrders(){
@@ -762,10 +785,18 @@ async function start(){
   const path=restorePath();
   if(path==='/requests'){location.replace(readerURL(path));return}
   history.replaceState(null,'',readerURL(path));
-  await refresh();
+  // Unblock the latest readable item without caching any private page on disk.
+  let waiting=true;
+  if(path==='/')api('/continue?detail=true').then(({item})=>{
+    if(!waiting||!item?.ready||!item.position||!item.fmt||location.pathname!==base+'/')return;
+    byId[item.id]=item;
+    root.dataset.view='home';
+    root.innerHTML='<div class="front"><section class="continue" aria-label="继续读"><div class="recent-work">'+feature(item,true)+'</div></section></div>';
+  }).catch(()=>{});
+  try{await refresh()}finally{waiting=false}
   if(searchTerm&&path==='/search')query=searchTerm.trim().slice(0,60);
   draw();
-  await updateOrders().catch(()=>{});
+  const orders=updateOrders().catch(()=>{});
   updatePreferences();
   const selected=params.get('edition');
   if(selected&&/^[a-zA-Z0-9_-]{1,100}$/.test(selected)){
@@ -774,6 +805,7 @@ async function start(){
   }else if(id&&path.startsWith('/shelf')){
     await openWork(id).catch(e=>warn(e.message))
   }else if(resolve&&path==='/search'){
+    await orders;
     const job=keyById(resolve);
     if(job?.status!=='choose'){warn('请求已变化，请回到进度页核对');return}
     resolving=job.id;query=job.title;catalogueKind=job.kind;draw()

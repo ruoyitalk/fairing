@@ -22,6 +22,12 @@ Fairing processes books, comics and articles for 若呓书影. The shared front 
 
 ---
 
+## Private reading service
+
+The authenticated reader loads the last readable item before the full library. Clients may send the previous in-memory `snapshot` to `/library?since=…` while they still hold its content. Database commits, article pictures, feedback, day changes and preview updates invalidate the short-lived server cache. Explicit bylines link articles to authors. Public bilingual reading prioritizes the visible text, pauses between batches for a sentence explanation and then resumes.
+
+One local worker derives missing EPUB covers and PDF previews. PDF rendering uses a time-limited child process with a read-only descriptor, a small first-page image and up to four opening pages for excerpts. Unreadable files remain available with their existing metadata. Private files, titles and excerpts never enter the translation pipeline. For the isolated Linux x86-64 build, `deploy/pdf-wheel.py` retrieves one pinned PDFium wheel. Both ends verify its SHA-256 before the offline Docker build. The wheel is outside the source archive.
+
 ## Quick Start
 
 ### 1. Clone and install

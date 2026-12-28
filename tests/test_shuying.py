@@ -148,6 +148,28 @@ def test_hide_continue_is_scoped_to_position_and_keeps_pins(instance):
     assert client.get(path+'/place').json()['bookmarks']==before['bookmarks']
 
 
+def test_only_explicit_book_edits_enqueue_the_observed_value(instance):
+    from reading import store
+    with TestClient(instance) as client:
+        key=next(b['id'] for b in store.catalogue() if b['fmt']=='epub')
+        article=store.uid('sample article')
+        with store.db() as conn:
+            store.upsert(conn,dict(id=article,kind='article',fmt='text',title='Test',body='Sample'))
+        root='/api/v1/works/'
+        reply=client.post(root+article+'/state',json={'want':True})
+        assert reply.status_code==200 and 'X-Reading-Change' not in reply.headers
+        path=root+key
+        reply=client.post(path+'/state',json={'want':True})
+        assert reply.headers['X-Reading-Signal']=='wish:0'
+        reply=client.post(path+'/state',json={'action':'finish','rev':reply.json()['rev']})
+        assert reply.headers['X-Reading-Signal']=='collect:0'
+        stamp=client.get(path+'/rating').json()['stamp']
+        reply=client.post(path+'/rating',json=dict(stamp=stamp,stars=4,review='private'))
+        assert reply.headers['X-Reading-Signal']=='collect:4'
+        reply=client.post(path+'/rating',json=dict(stamp=reply.json()['stamp'],stars=0,review='private'))
+        assert reply.headers['X-Reading-Change']=='clear' and 'X-Reading-Signal' not in reply.headers
+
+
 def test_book_rating_and_sync_are_atomic(instance):
     from reading import store
     with TestClient(instance) as client:

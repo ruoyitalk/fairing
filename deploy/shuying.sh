@@ -34,5 +34,8 @@ if [[ $action = stage ]]; then
     digest=$(git archive --format=tar "$sha" | shasum -a 256 | awk '{print $1}')
     receive=$(python3 -B -c 'import shlex; print(shlex.quote(open("deploy/shuying-receive.sh").read()))')
     git archive --format=tar "$sha" | "${sshcmd[@]}" "bash -c $receive deploy $sha $digest"
+    # Only this build step receives dependency bytes. Both ends verify the pin.
+    python3 -IB deploy/pdf-wheel.py | "${sshcmd[@]}" "cd $dest && python3 -IB deploy/shuying.py stage $previous"
+else
+    "${sshcmd[@]}" "cd $dest && python3 -IB deploy/shuying.py $action $previous $movie"
 fi
-"${sshcmd[@]}" "cd $dest && python3 -IB deploy/shuying.py $action $previous $movie"

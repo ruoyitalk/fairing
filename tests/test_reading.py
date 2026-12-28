@@ -277,3 +277,88 @@ def test_private_and_unknown_text_stay_local(instance,monkeypatch):
 def test_inline_words_keep_spaces():
     from reading.library import plain
     assert plain('<p>Look <i>over</i> there.</p><p>回<b>家</b>了。</p>')=='Look over there.\n\n回家了。'
+
+
+def test_snapshot_is_private_and_tracks_uncheckpointed_changes(instance):
+    from reading import snapshot
+    client=browser(instance)
+    first=client.get('/api/v1/library',headers={'Accept-Encoding':'gzip'})
+    data=first.json()
+    assert first.headers['content-encoding']=='gzip' and 'no-store' in first.headers['cache-control']
+    since='?since='+data['snapshot']
+    assert client.get('/api/v1/library'+since).json()=={'snapshot':data['snapshot'],'unchanged':True}
+    key=next(x['id'] for x in data['items'] if x['fmt']=='epub')
+    # Keep the connection open so the new position remains in the sqlite WAL.
+    with store.db() as conn:
+        conn.execute('SELECT count(*) FROM works').fetchone()
+        assert store.save(key,{'rev':0,'position':dict(mode='text',unit=0,offset=.34,percent=17)})==1
+        full=client.get('/api/v1/library'+since).json()
+        assert full.get('snapshot')!=data['snapshot']
+        assert next(x for x in full['items'] if x['id']==key)['position']['percent']==17
+        fast=client.get('/api/v1/continue?detail=true').json()['item']
+        assert fast['id']==key and fast['position']['offset']==.34 and fast['rev']==1
+        assert not {'body','location'} & fast.keys()
+    assert snapshot.signature()[0]==store.root()
+
+
+def test_local_pdf_facts_are_derived_not_persisted(instance,monkeypatch):
+    from reading import previews, discovery
+    path=store.books()/'普通原件.pdf'
+    im=Image.new('RGB',(700,950),'#335566')
+    im.paste((240,220,180),(60,60,520,350))
+    im.save(path,'PDF',author='Mira Lin',title='A local document')
+    original=path.read_bytes()
+    store.index()
+    row=store.one(file_id(path))
+    def forbidden(*a,**kw):
+        raise AssertionError("Private document must stay local")
+    monkeypatch.setattr(discovery,'fetch',forbidden)
+    previews.generate(previews.identify(row),'pdf')
+    client=browser(instance)
+    item=next(x for x in client.get('/api/v1/library').json()['items'] if x['id']==row['id'])
+    assert item['cover']==1 and item['author']=='Mira Lin' and item['pages']==1
+    assert client.get('/api/v1/works/'+row['id']+'/about').json()['people'][0]['name']=='Mira Lin'
+    response=client.get('/api/v1/works/'+row['id']+'/image')
+    assert response.status_code==200 and response.headers['content-type']=='image/jpeg'
+    with Image.open(io.BytesIO(response.content)) as pic:
+        assert pic.width<=400 and pic.height<=600
+    assert row==store.one(row['id']) and path.read_bytes()==original
+    path.write_bytes(b'not a PDF')
+    assert client.get('/api/v1/works/'+row['id']+'/image').status_code==404
+    assert not previews.pdf(path)
+    assert not previews.byline('Microsoft Office') and not previews.byline('admin@example.org')
+    assert previews.front_author('书名\n作者：林宁\n其他')=='林宁'
+
+
+def test_article_byline_visibility_and_creator_identity(instance):
+    from bs4 import BeautifulSoup
+    raw='<script type="application/ld+json">{"@type":"NewsArticle","author":[{"@type":"Person","name":"Mira Lin"},{"@type":"Organization","name":"Publisher"}]}</script>'
+    assert sources.article_author(BeautifulSoup(raw,'html.parser'),'Letters')=='Mira Lin'
+    assert sources.credit('https://example.org/user')==''
+    assert sources.attributed('By the time we arrived, it was late.','Letters')==''
+    key=store.uid('local story')
+    with store.db() as conn:
+        store.upsert(conn,dict(id=key,kind='article',title='Quiet morning',source='Letters',fmt='text',
+                               day='2026-11-19',body='By Mira Lin\n\nQuiet morning. '*70,excerpt='By Mira Lin\n\nThe sky was clear.'))
+    client=browser(instance)
+    row=next(x for x in client.get('/api/v1/library').json()['items'] if x['id']==key)
+    author=row['people'][0]
+    assert author['name']==row['author']=='Mira Lin'
+    bio=client.get('/api/v1/creator',params={'key':author['key'],'full':True}).json()
+    article=bio['works'][0]
+    assert article['category']=='article' and article['published']=='2026-11-19'
+    assert article['book']['id']==key and 'body' not in article['book']
+    assert not store.one(key)['author']
+
+
+def test_epub_cover_in_xhtml_is_not_an_arbitrary_illustration(tmp_path):
+    from reading.library import describe,render_picture
+    p=tmp_path/'story.epub'
+    out=io.BytesIO()
+    Image.new('RGB',(220,330),'#224466').save(out,'JPEG')
+    with ZipFile(p,'w') as z:
+        z.writestr('META-INF/container.xml','<container><rootfile full-path="OPS/story.opf"/></container>')
+        z.writestr('OPS/story.opf','<package><metadata/><manifest><item id="open" href="a.xhtml"/><item id="art" href="art.jpg"/></manifest><spine><itemref idref="open"/></spine></package>')
+        z.writestr('OPS/a.xhtml','<html><body><img src="art.jpg"></body></html>')
+        z.writestr('OPS/art.jpg',out.getvalue())
+    assert describe(p,'test')['cover']==1 and render_picture(p).startswith(b'\xff\xd8')

@@ -96,6 +96,18 @@ class Archive:
             if 'nav' in props and f in z.NameToInfo:
                 for a in BeautifulSoup(member(z,f,3000000),'html.parser').select('nav a[href]'):
                     self.labels.setdefault(relative(f,a['href']),a.get_text(strip=True)[:80])
+        # Some EPUB2 packages only link the jacket from the first XHTML
+        # document. Never use a logo or an arbitrary interior illustration.
+        if not self.cover or self.cover not in z.NameToInfo or not PICTURE.search(self.cover):
+            first = self.docs[0]
+            if z.getinfo(first).file_size < 250_000:
+                page = BeautifulSoup(member(z,first,250_000),'html.parser')
+                pictures = page.find_all(['img','image'])
+                if len(pictures)==1 and len(page.get_text(strip=True))<100:
+                    node=pictures[0]
+                    name=relative(first,node.get('src') or node.get('xlink:href') or node.get('href') or '')
+                    if name in z.NameToInfo and PICTURE.search(name):
+                        self.cover=name
         toc = names.get(spine.get('toc')) or next((f for f in names.values() if f.endswith('.ncx')),'')
         if toc in z.NameToInfo:
             try:

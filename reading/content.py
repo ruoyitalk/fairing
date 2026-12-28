@@ -12,7 +12,7 @@ from zipfile import ZipFile, BadZipFile
 from xml.etree.ElementTree import ParseError
 import tempfile
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, HTTPException, UploadFile, Request
 from fastapi.responses import FileResponse, Response
 
 from pydantic import BaseModel, Field
@@ -21,7 +21,7 @@ from . import discovery, ratings, bookmarks, store, sources, orders, catalogue, 
 from .library import Archive
 from .library import describe, file_id, render_picture, EXT, norm
 from .ranking import recommend, local_history
-from . import illustrations, passages
+from . import illustrations, passages, previews, snapshot
 from .weekly import edition, takeaway
 
 PUBLIC = Path(__file__).parent/'web'
@@ -56,11 +56,12 @@ def douban_items():
 
 
 @api.get('/continue')
-def continue_reading():
+def continue_reading(detail:bool=False):
     # A small resume response for opening the latest book without fetching recommendations.
     with store.db() as db:
         rows=db.execute("""SELECT w.id, w.title, w.kind, w.source, w.fmt, w.excerpt, w.units,
-                           s.feedback, s.position, s.favorite
+                           w.author, w.day, w.preview, w.cover, length(w.body) AS length,
+                           s.feedback, s.position, s.favorite, s.touched, s.rev
                            FROM state s JOIN works w ON w.id=s.work
                            WHERE w.active=1 AND s.finished=0 AND s.position != ''
                              AND NOT EXISTS(SELECT 1 FROM reading_resume_hidden h
@@ -74,6 +75,14 @@ def continue_reading():
             try:
                 percent=json.loads(item['position'])['percent']
                 if 0 <= percent < 100:
+                    if detail:
+                        item.update(position=json.loads(item['position']),ready=True,finished=False,
+                                    image_pages=item['fmt']=='epub' and bool(item['length']))
+                        item['excerpt']=item['excerpt'][:145]
+                        previews.enrich([item])
+                        sources.attribute([item])
+                        discovery.decorate(item)
+                        return {'item':item}
                     return {'item':{'id':item['id'],'title':item['title'],'percent':min(99,round(percent))}}
             except (ValueError, TypeError, KeyError):
                 continue
@@ -127,8 +136,15 @@ def about(key:str):
     return discovery.about(key)
 
 @api.get('/library')
-def library():
+def library(request:Request, since:str=''):
+    compress='gzip' in [v.strip().lower() for v in request.headers.get('accept-encoding','').split(',')]
+    return snapshot.serve(build_library,since,compress)
+
+
+def build_library():
     items=store.catalogue()
+    previews.enrich(items)
+    sources.attribute(items)
     ratings.enrich(items)
     day=store.today()
     order=[]
@@ -342,7 +358,8 @@ def state(key:str,mark:Mark,response:Response):
         raise HTTPException(409,'另一台设备已有更新，重新打开即可继续')
     completion_changed = mark.finished is not None and current['finished'] != mark.finished
     if mark.want is not None or mark.action in ('finish','undo','restart','unread') or completion_changed:
-        response.headers['X-Reading-Change']='mark' if mark.want or mark.action=='finish' or mark.finished else 'clear'
+        target='collect' if mark.action=='finish' or mark.finished else 'wish' if mark.want else 'clear'
+        ratings.state_notice(key,rev,target,response)
     return {'rev':rev}
 
 def work(key):
@@ -401,6 +418,11 @@ def image(key:str,page:int|None=None,figure:str|None=None):
         if not data:
             raise HTTPException(404)
         return Response(data,media_type='image/jpeg',headers={'X-Content-Type-Options':'nosniff'})
+    if page is None and (row['fmt']=='pdf' or row['fmt']=='epub' and not row['cover']):
+        image=previews.lookup(row,True).get('image')
+        if not image:
+            raise HTTPException(404)
+        return Response(image,media_type='image/jpeg',headers={'X-Content-Type-Options':'nosniff'})
     pages=json.loads(row['body']) if row['fmt']=='epub' and row['body'] else None
     if (page is None and not row['cover']) or (page is not None and
             ((row['fmt']!='cbz' and not pages) or not 0<=page<row['units'])):

@@ -369,3 +369,65 @@ test('English sentences keep scalar IDs, figures, consent, cached modes and cont
   choose('both');content.replaceChildren();data.sentences=lines;setup();
   assert.equal(content.dataset.view,'both');assert.equal(calls.length,2)
 });
+
+test('visible batch and an intervening explanation precede earlier text without losing the anchor',async t=>{
+  const $=environment(t),calls=[];
+  const {sentences}=await import('../reading/web/sentences.js');
+  const sc=document.createElement('div'),content=document.createElement('article');
+  document.body.append(sc);sc.append(content);
+  const lines=[0,1,2].map(batch=>({start:batch*6,end:batch*6+5,batch}));
+  const data={toc:['One'],text:'One!! Two!! End!!',publicRevision:'a'.repeat(64),sentences:lines};
+  let release;
+  const gate=new Promise(r=>release=r);
+  const api=async(path,args)=>{
+    calls.push([args.mode,args.start]);
+    if(calls.length===1)await gate;
+    if(args.mode==='explain')return {hint:'主干与语境'};
+    return {lines:[{...lines[args.start/6],zh:'译文'}]};
+  };
+  const controller=new AbortController();
+  window.confirm=()=>true;
+  sentences(content,sc,data,0,api,work,controller.signal);
+  const blocks=[...content.querySelectorAll('.line-pair')];
+  Object.defineProperty(sc,'clientHeight',{value:60});
+  blocks.forEach((el,i)=>{el.getBoundingClientRect=()=>({top:i*80-sc.scrollTop,bottom:(i+1)*80-sc.scrollTop})});
+  sc.scrollTop=90;
+  content.querySelector('button[data-view=both]').click();
+  await until(()=>calls.length);
+  assert.deepEqual(calls,[['parallel',6]]);
+  assert.equal(content.querySelector('small').textContent,'0 / 3');
+  blocks[1].querySelector('p').click();
+  assert.equal(calls.length,1);
+  release();
+  await until(()=>blocks.every(b=>b.querySelector('.line-zh').textContent));
+  assert.deepEqual(calls,[['parallel',6],['explain',6],['parallel',12],['parallel',0]]);
+  assert.match($('.sentence-note').textContent,/主干与语境/);
+  assert.equal(sc.scrollTop,90);
+  controller.abort();
+});
+
+test('cold reading shows the current work before the rest of the shelf arrives',async t=>{
+  const $=environment(t);
+  history.replaceState(null,'',base+'/');
+  const row={id,title:'回到这一页',kind:'book',fmt:'epub',source:'手动导入',ready:true,rev:4,
+    position:{mode:'text',unit:1,offset:0.4,percent:53},touched:50};
+  let release;
+  const gate=new Promise(r=>release=r);
+  global.fetch=async url=>{
+    if(url.endsWith('/continue?detail=true'))return Response.json({item:row});
+    if(url.endsWith('/library')){
+      await gate;
+      return Response.json({snapshot:'record',picks:[],items:[row],readingOrder:[],sources:[],today:'2026-01-05'});
+    }
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    return Response.json({});
+  };
+  await import('../reading/web/home.js?progressive');
+  await until(()=>$('.continue .open-feature'));
+  assert.match($('.continue').textContent,/回到这一页/);
+  assert.match($('.continue').textContent,/53%/);
+  assert.ok(!$('.suggestions'));
+  release();
+  await until(()=>$('.suggestions'));
+  assert.equal(document.querySelectorAll('.continue').length,1);
+});

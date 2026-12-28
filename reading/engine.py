@@ -82,6 +82,8 @@ async def serve_private(path):
                 await asyncio.sleep(.04)
             if not server.started:
                 raise RuntimeError('Reader was not ready')
+            # No network, no database writes. Build private previews lazily.
+            content.previews.start()
             yield task
         finally:
             server.should_exit = True

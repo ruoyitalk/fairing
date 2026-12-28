@@ -17,6 +17,7 @@ import requests
 from fairing.config import Config
 from . import store, catalogue
 from .library import norm, HAN
+from .previews import byline
 from .ranking import BLOCK
 
 PAPER = 'www.thepaper.cn'
@@ -103,8 +104,71 @@ def paper_entries(raw):
     return [(url,*val) for url,val in found.items()]
 
 
-def extract(raw, host, *, layout=None):
+def credit(value, source=''):
+    if isinstance(value,dict):
+        if value.get('@type') not in (None,'Person'):
+            return ''
+        value=value.get('name')
+    if isinstance(value,list):
+        return '；'.join(dict.fromkeys(name for x in value[:4] if (name:=credit(x,source))))[:140]
+    if not isinstance(value,str):
+        return ''
+    name=byline(re.sub(r'^(?:by\s+|作者[：: ]+|文[：:｜丨/ ]+)','',value.strip(),flags=re.I))
+    if not name or norm(name)==norm(source) or re.search(r"^(?:editor|editors|staff|editorial team|the editors|编辑部|佚名|匿名)$",name,re.I):
+        return ''
+    return name
+
+
+def attributed(front, source):
+    for line in (front or '').splitlines()[:6]:
+        m=re.fullmatch(r'(?:by\s+|作者[：: ]+|撰文[：:｜丨/ ]+|文[：:｜丨/ ]+)([^。！？!?<>]{2,50})',line.strip(),re.I)
+        if not m:
+            continue
+        if line.strip().lower().startswith('by '):
+            names=m[1].split()
+            if not 1<len(names)<=6 or any(
+                    not (part[:1].isupper() or part in ('de','van','von','and','del'))
+                    or not re.fullmatch(r"[\w’'\-]+(?:\.)?",part)
+                    for part in names) or len(names[-1])<2 or names[-1].endswith('.'):
+                continue
+        if name:=credit(m[1],source):
+            return name
+    return ''
+
+
+def attribute(items):
+    for x in items:
+        if x.get('kind')=='article' and not x.get('author'):
+            x['author']=attributed(x.get('excerpt'),x.get('source',''))
+
+
+def article_author(soup,source):
+    for script in soup.select('script[type="application/ld+json"]')[:8]:
+        raw=script.string or ''
+        if len(raw)>200_000:
+            continue
+        try:
+            data=json.loads(raw)
+        except (ValueError,RecursionError):
+            continue
+        entries=data if isinstance(data,list) else [data]
+        if isinstance(data,dict) and isinstance(data.get('@graph'),list):
+            entries=entries+data['@graph']
+        for x in entries:
+            if not isinstance(x,dict) or x.get('@type') not in ('Article','NewsArticle','BlogPosting','Report','ScholarlyArticle'):
+                continue
+            if name:=credit(x.get('author'),source):
+                return name
+    for node in soup.select('meta[name="author"],meta[property="article:author"],article [rel="author"],article [itemprop="author"]')[:6]:
+        if name:=credit(node.get('content') or node.get_text(' ',strip=True),source):
+            return name
+    return ''
+
+
+def extract(raw, host, *, layout=None, attribution=None, source=''):
     soup=BeautifulSoup(raw,'html.parser',from_encoding='utf-8')
+    if attribution is not None:
+        attribution.append(article_author(soup,source))
     for node in soup.select('script,style,nav,form,aside,footer,iframe,button,noscript,.mw-editsection,.noprint,.references,.sidebar,.copyright,.licenseContainer'):
         node.decompose()
     if host==WIKI:
@@ -151,7 +215,7 @@ def entry_list(source, url):
             continue
         date=item.get('published_parsed') or item.get('updated_parsed')
         day=datetime(*date[:3]).date().isoformat() if date else ''
-        entries.append((link,clean(item.get('title','')),day))
+        entries.append((link,clean(item.get('title','')),day,credit(item.get('authors') or item.get('author'),source)))
     return entries
 
 
@@ -162,7 +226,7 @@ def collect(pair):
         entries=entry_list(source,url)
         result='已检查' if entries else '暂无条目'
         checked=0
-        for link,title,day in entries[:12]:
+        for link,title,day,*authors in entries[:12]:
             if not title or BLOCK.search(title) or '/videos/' in link:
                 continue
             ident=store.uid(link)
@@ -176,13 +240,15 @@ def collect(pair):
                 # Many of these posts are referral blurbs with no original text.
                 continue
             try:
-                body=extract(fetch(link,PUBLISHERS[source]),urlparse(link).netloc)
+                meta=[]
+                body=extract(fetch(link,PUBLISHERS[source]),urlparse(link).netloc,attribution=meta,source=source)
             except (ValueError,requests.RequestException):
                 continue
             if not body:
                 continue
             with store.db() as c:
                 store.upsert(c,dict(id=ident,title=title[:145],kind='article',fmt='text',
+                         author=next((a for a in meta+authors if a),None) or attributed(body,source),
                          day=day or store.today(),source=source,url=link,body=body,excerpt=body[:1500]))
             n+=1
     except Exception as exc:

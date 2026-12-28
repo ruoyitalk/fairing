@@ -6,6 +6,9 @@ ARG REVISION
 LABEL org.opencontainers.image.revision="${REVISION}"
 WORKDIR /app
 USER root
+COPY pypdfium2-*.whl /tmp/
+RUN python -m pip install --disable-pip-version-check --no-index --no-cache-dir --no-deps /tmp/pypdfium2-*.whl \
+    && python -IB -c 'import pypdfium2' && rm /tmp/pypdfium2-*.whl
 RUN rm -f reading/web/login.js reading/web/login.html
 COPY fairing/credentials.py fairing/reader.py fairing/translator.py fairing/mailer.py ./fairing/
 COPY reading/ ./reading/

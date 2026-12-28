@@ -1,5 +1,6 @@
 """Deployment preflight on a synthetic database and the actual runtime arguments."""
 import contextlib
+import io
 from pathlib import Path
 import runpy
 import sqlite3
@@ -9,6 +10,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]/'deploy'
 worker = runpy.run_path(str(ROOT/'shuying.py'))
 runtime = runpy.run_path(str(ROOT/'reading-runtime.py'))
+
+
+def test_pdf_dependency_is_verified_before_build():
+    pin = runpy.run_path(str(ROOT/'pdf-wheel.py'))
+    assert pin['URL'].startswith('https://files.pythonhosted.org/packages/')
+    assert pin['URL'].endswith('/'+pin['WHEEL'])
+    for payload in (b'', b'incomplete archive'):
+        with pytest.raises(ValueError, match="Unexpected PDF"):
+            pin['verified'](io.BytesIO(payload))
 
 
 @pytest.mark.parametrize('trial',[True,False])
