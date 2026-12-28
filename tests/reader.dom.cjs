@@ -271,7 +271,8 @@ test('continue has a distinct remove button, undo keeps the same place',async t=
     throw Error('unexpected read or write')
   };
   await import('../reading/web/home.js?continue-hide');
-  await until(()=>$('.remove-resume'));
+  await until(()=>$('.resume-tile .dots'));
+  $('.resume-tile .dots').click();
   assert.equal(document.querySelectorAll('.resume-tile').length,1);
   assert.equal($('.remove-resume').parentElement.tagName,'DIV');
   $('.remove-resume').click();
@@ -306,8 +307,10 @@ test('reading front uses a local opening once, falls back without artwork and ke
   assert.equal($('.open-feature strong').textContent,current.title);
   assert.equal($('.fragment').textContent,'…'+phrase);
   assert.equal($('.suggestion-open').dataset.do,'detail');
-  assert.match($('.suggestion-open').textContent,/书目简介/);
+  assert.match($('.suggestion-open').textContent,/可获取/);
   assert.doesNotMatch($('.front').textContent,/可下载|查看版本/);
+  assert.equal($('.reading-progress progress').value,40);
+  $('.resume-tile .dots').click();
   $('.remove-resume').click();
   await until(()=>$('.open-feature .panorama'));
   assert.equal($('.panorama').getAttribute('src'),base+'/api/v1/works/'+article.id+'/image?figure='+figure.id);
@@ -430,4 +433,85 @@ test('cold reading shows the current work before the rest of the shelf arrives',
   release();
   await until(()=>$('.suggestions'));
   assert.equal(document.querySelectorAll('.continue').length,1);
+});
+
+test('a slow library failure keeps the fast resume card and reconnects without writes or moving the shelf',
+  {skip:!process.env.SHUYING_SHARED},async t=>{
+  const $=environment(t);
+  history.replaceState(null,'',base+'/');
+  let calls=0,online=true,hidden=false,release;
+  const writes=[];
+  const offers=Array.from({length:8},(_,i)=>({id:(i+1).toString().repeat(32),title:'风景'+i,
+    author:'作者'+i,kind:'book',edition:true,fmt:'listing',versionLabel:i%2?'英文版':'中文'}));
+  const article={id:'e'.repeat(32),title:'河岸',kind:'article',fmt:'text',suggestible:true,ready:true,minutes:6,source:'月刊'};
+  const full={items:[book,article],readingOrder:[article.id],picks:[article.id],offers,snapshot:'abc',sources:[]};
+  Object.defineProperty(window.navigator,'onLine',{get:()=>online});
+  Object.defineProperty(document,'hidden',{get:()=>hidden});
+  const signal=name=>window.dispatchEvent(new window.Event(name));
+  globalThis.fetch=async(url,opts={})=>{
+    if(opts.method&&opts.method!=='GET')writes.push(url);
+    if(url.endsWith('/continue?detail=true'))return Response.json({item:book});
+    if(url.includes('/library')){
+      calls++;
+      if(calls===1){await new Promise(resolve=>release=resolve);throw Error('slow')}
+      if(calls===2)return Response.json(full);
+      assert.ok(url.endsWith('/library?since=abc'));
+      if(calls===3)return Response.json({unchanged:true,snapshot:'abc'});
+      return Response.json({...full,items:[{...book,position:{...book.position,percent:51}},article],snapshot:'def'});
+    }
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    if(url.endsWith('people?scope=books'))return Response.json({following:[],suggestions:[],language:'mixed'});
+    throw Error('unexpected '+url);
+  };
+  await import('../reading/web/home.js?recovery');
+  await until(()=>$('.continue .open-feature'));
+  release();await until(()=>$('.sy-refresh:not([hidden])'));
+  assert.equal($('.reading-progress progress').value,40);
+  assert.equal($('.suggestions'),null);
+  online=false;signal('offline');
+  hidden=true;online=true;signal('online');
+  assert.equal(calls,1);
+  hidden=false;document.dispatchEvent(new window.Event('visibilitychange'));signal('online');
+  await until(()=>$('.pick-shelf'));await pause();
+  assert.equal(calls,2);
+  assert.deepEqual([...document.querySelectorAll('.front>section')].map(e=>e.dataset.sectionId),['continue','books','stories']);
+  assert.equal(document.querySelectorAll('.pick-shelf > button').length,6);
+  assert.equal($('.pick-shelf button').dataset.do,'detail');
+  assert.match($('.story-open').textContent,/月刊 · 6 分钟/);
+  assert.equal(new URL($('[data-section-id=stories] a').href).searchParams.get('topic'),'全部文章');
+  const shelf=$('.pick-shelf');
+  shelf.scrollLeft=150;
+  signal('online');await pause();
+  assert.equal(calls,3);assert.equal($('.pick-shelf'),shelf);
+  $('.pick-options').click();assert.ok($('#panel').open);
+  assert.ok($('#panel [data-do=rotate]'));
+  assert.equal($('#panel [data-id=mixed]').getAttribute('aria-pressed'),'true');
+  signal('online');await pause();assert.equal(calls,3);
+  $('#panel').close();$('#panel').dispatchEvent(new window.Event('close'));
+  await until(()=>$('.reading-progress progress').value===51);
+  assert.equal(calls,4);assert.equal($('.pick-shelf').scrollLeft,150);
+  assert.deepEqual(writes,[]);
+});
+
+test('a new local pick opens the introduction without starting a reading session',async t=>{
+  const $=environment(t);
+  history.replaceState(null,'',base+'/');
+  const other={...book,id:'c'.repeat(32),title:'海上的字',intro:'关于港口的一本小书。',position:null,suggestible:true};
+  const calls=[];
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push([url,opts.method||'GET']);
+    if(url.endsWith('/library'))return Response.json({items:[book,other],picks:[other.id],sources:[]});
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    if(url.endsWith('/rating'))return Response.json({stamp:'a',local:{stars:0}});
+    return Response.json({});
+  };
+  await import('../reading/web/home.js?new-pick');
+  await until(()=>$('.pick-shelf [data-ready=true]'));
+  assert.equal($('.continue .open-feature').dataset.do,'read');
+  $('.pick-shelf button').click();
+  await until(()=>$('#panel[open] .summary'));
+  assert.match($('#panel .summary').textContent,/关于港口/);
+  assert.equal($('#panel [data-do=read]').dataset.id,other.id);
+  assert.ok($('#reader').hidden);
+  assert.ok(calls.every(([url,method])=>method==='GET'&&!/\/(place|chapter|state|acquire)\b/.test(url)));
 });
