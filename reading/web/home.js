@@ -1,6 +1,6 @@
 import {openReader} from './reader.js';
 import {weeklyPage,mountWeek} from './week.js';
-import {base,localPath,readerURL,pages,readerPath,restorePath,frontPage,slicePage,displayTitle,shelfRows,resumeRows} from './routes.js';
+import {base,localPath,readerURL,pages,readerPath,restorePath,frontPage,latestArticles,slicePage,displayTitle,shelfRows,resumeRows} from './routes.js';
 import {views as directories,origins,bookSource,isbnCategories,mainlandCategories,viewFor,viewStatus,noticeLine,noticeAction,arrivalList,catalogueArgs} from './market.js';
 let weekly, offers=[], catalogue={}, market={};
 const $=s=>document.querySelector(s), root=$('#app'), panel=$('#panel');
@@ -85,16 +85,16 @@ async function updatePreferences(redraw=true){
     if(changed&&redraw&&page==='home')repaint()
   }catch{}
 }
-function openSuggested(x){
+function openSuggested(x,facts){
   const local=localEdition(x);
   if(local)return detail(local);
   if(x.ready&&byId[x.id])return detail(byId[x.id]);
   if(!byId[x.id])byId[x.id]=x;
-  previewBook(x)
+  previewBook(x,facts)
 }
 window.Shuying.openBook=openSuggested;
 window.addEventListener('sy-follow',()=>updatePreferences());
-function bookAbout(x){
+function bookAbout(x,initial){
   if(!window.Shuying.people)return;
   const lead=panel.querySelector('.summary');
   if(!lead)return;
@@ -102,7 +102,7 @@ function bookAbout(x){
   const links=people=>creditBox.replaceChildren(window.Shuying.people.credits(people));
   lead.after(creditBox);links(x.people||[]);
   if(paper(x)){if(!x.people?.length)creditBox.remove();return}
-  api('/works/'+encodeURIComponent(x.id)+'/about').then(facts=>{
+  Promise.resolve(initial||api('/works/'+encodeURIComponent(x.id)+'/about')).then(facts=>{
     if(!lead.isConnected)return;
     if(facts.people?.length)links(facts.people);
     if(x.notice&&!x.available&&!x.readable&&!x.options&&(facts.edition?.available||facts.edition?.readable)){
@@ -114,6 +114,27 @@ function bookAbout(x){
       rating.textContent=facts.provider+' '+facts.score.toFixed(1)+' / '+facts.scale+' · '+count(facts.count)+' 人评价';
       const heading=panel.querySelector('.book-heading');
       if(heading)heading.append(rating);else lead.before(rating)
+    }
+    if(facts.adaptations?.length||facts.publicTitle){
+      const links=document.createElement('div');links.className='sy-cross';
+      if(facts.adaptations?.length){
+        links.append('影视改编');
+        for(const film of facts.adaptations){
+          const a=document.createElement('a');
+          a.href='/cinema?work='+encodeURIComponent(film.key);
+          a.textContent=film.title+' · '+film.date+' · '+(film.kind==='tv'?'剧集':'电影');
+          links.append(a)
+        }
+      }else{
+        const a=document.createElement('a');
+        a.href='/cinema?search=film';a.textContent='搜同名影视';
+        a.onclick=e=>{
+          if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.defaultPrevented)return;
+          try{sessionStorage.setItem('shuying:film-search',facts.publicTitle.slice(0,120))}catch{}
+        };
+        links.append(a)
+      }
+      creditBox.after(links)
     }
     if(facts.otherWorks?.length&&window.Shuying.people.moreBooks){
       const others=window.Shuying.people.moreBooks(facts.otherWorks);
@@ -188,9 +209,16 @@ function continuing(current){
   return `<section class="continue" data-section-id="continue" aria-label="继续读">${sub('继续读',all)}
     <div class="recent-work" data-scroll-id="continue">${current.slice(0,3).map(resumeCard).join('')}</div></section>`
 }
+function articleDate(x){
+  if(!paper(x)||!x.day)return '';
+  if(x.day===today)return '今天';
+  const [year,month,day]=x.day.split('-');
+  if(!Number(month)||!Number(day))return x.day;
+  return (year===today?.slice(0,4)?'':year+'年')+Number(month)+'月'+Number(day)+'日'
+}
 function feature(x){
   const sample=!paper(x), cue=x.passage||x.intro;
-  const meta=[credit(x),x.minutes?x.minutes+' 分钟':''].filter(Boolean).join(' · ');
+  const meta=[articleDate(x),credit(x),x.minutes?x.minutes+' 分钟':''].filter(Boolean).join(' · ');
   return `<section data-section-id="sample" class="lead-tile"><button class="quiet open-feature" data-do="${sample?'sample':'read'}" data-id="${x.id}">
     ${artwork(x,true)}<span class="passage-text"><small>${esc(meta)}</small>
     <strong dir="auto">${title(x)}</strong>
@@ -207,14 +235,14 @@ function bookPick(x){
 }
 function teaser(x){
   const line=x.intro||x.passage;
-  const meta=[x.source||personLabel(x),x.minutes?x.minutes+' 分钟':''].filter(Boolean).join(' · ');
+  const meta=[articleDate(x),x.source||personLabel(x),x.minutes?x.minutes+' 分钟':''].filter(Boolean).join(' · ');
   return `<article class="suggestion"><button class="quiet story-open" data-do="${x.ready?'read':'detail'}" data-id="${x.id}">
     <span class="snippet"><small>${esc(meta)}</small><strong dir="auto">${title(x)}</strong>
     ${line&&line!==x.title?`<span dir="auto" class="snippet-text">${esc(line)}</span>`:''}</span>${artwork(x)}</button>
     ${moreButton(x)}</article>`
 }
 function article(x){
-  const date=x.day&&x.day!==today?' · '+x.day.replaceAll('-','.') : '';
+  const date=x.day?' · '+articleDate(x):'';
   const intro=x.intro?`<span class="intro" dir="auto">${esc(x.intro)}</span>`:'';
   const category=x.topic&&x.topic!=='其他'?esc(x.topic)+' · ':'';
   return `<article class="story"><button class="headline" data-do="${x.ready?'read':'detail'}" data-id="${x.id}">
@@ -236,11 +264,10 @@ function daily(){
   }).join('');
   const arrivalRows=arrivals.map(book=>'<button class="sy-credit follow-book" data-do="preview-book" data-id="'+esc(book.id)+'">'+jacket(book)+'<span>'+seriesTitle(book)+'<small>'+(book.options?'核对版本':book.readable?'可阅读':'可获取')+'</small></span></button>').join('');
   front.books=front.books.filter(x=>showLanguage(x)&&!used.has(localEdition(x)?.id||x.id));
-  const candidates=front.books.filter(x=>showLanguage(x)&&x.ready&&!x.dismissed&&!x.image_pages&&['text','epub'].includes(x.fmt)).slice(0,2)
-    .concat(front.articles.filter(x=>x.passage&&!x.dismissed));
-  const lead=current.length?null:candidates[0];
-  const books=front.books.filter(x=>x.id!==lead?.id);
-  const headlines=front.articles.filter(x=>x.id!==lead?.id).slice(0,3);
+  const headlines=latestArticles(items);
+  const sample=current.length?null:front.books.find(x=>x.ready&&!x.dismissed&&!x.image_pages&&['text','epub'].includes(x.fmt));
+  const lead=!current.length&&!sample&&headlines[0]?.passage?headlines[0]:null;
+  const books=front.books.filter(x=>x.id!==sample?.id);
   const start=round*6%Math.max(books.length,1);
   const pool=books.slice(start).concat(books.slice(0,start));
   if(preferences.language==='mixed'){
@@ -249,12 +276,14 @@ function daily(){
   }
   const menu=`<button type="button" class="quiet pick-options" data-do="pick-options" data-rotate="${books.length>6}" aria-label="推荐选项" aria-haspopup="dialog">···</button>`;
   return `<h1 class="sr-only">阅读</h1><div class="front">
-    ${current.length?continuing(current):lead?feature(lead):''}
+    ${current.length?continuing(current):''}
     ${arrivalRows?`<section data-section-id="arrivals">${sub('到书提醒',link('/shelf?filter=想读','想读'))}${arrivalRows}</section>`:''}
+    <section data-section-id="stories">${sub(headlines.length?'最新未读':'文章',link('/articles?topic=全部文章','全部文章'))}
+      ${headlines.map(x=>x===lead?feature(x):teaser(x)).join('')}</section>
+    ${sample?feature(sample):''}
     <section class="suggestions" data-section-id="books">${sub('发现好书',menu)}
       ${pool.length?`<div class="pick-shelf" data-scroll-id="books">${pool.slice(0,6).map(bookPick).join('')}</div>`:
         `<p class="muted">暂时没有符合语言偏好的新书。${link('/search','找书和漫画')}</p>`}</section>
-    ${headlines.length?`<section data-section-id="stories">${sub('精选文章',link('/articles?topic=全部文章','全部文章'))}${headlines.map(teaser).join('')}</section>`:''}
     ${followRows?`<section data-section-id="following">${sub('关注的人')}${followRows}</section>`:''}
   </div>`
 }
@@ -303,13 +332,13 @@ function shelf(){
   </section>`
 }
 function articles(){
-  const articles=items.filter(x=>paper(x)&&x.ready).sort((a,b)=>b.day.localeCompare(a.day)||b.added-a.added);
+  const articles=items.filter(x=>paper(x)&&x.ready&&!x.archive);
   const topics=[...new Set(articles.map(x=>x.topic).filter(Boolean))];
-  const selected=topic==='全部'?'推荐':topic;
+  const selected=topic==='全部'?'全部文章':topic;
   const data=selected==='推荐'?ranked.filter(paper):
     articles.filter(x=>selected==='全部文章'||x.topic===selected);
-  return heading('文章',choices(['推荐','全部文章',...topics],selected,'topic','文章分类'))+
-    (data.length?paged(data,10):`<p class="empty">暂时没有新文章。${link('/articles?topic=全部文章','全部文章')}</p>`)
+  return heading('文章',choices(['全部文章','推荐',...topics],selected,'topic','文章分类'))+
+    (data.length?paged(data,10):`<p class="empty">${selected==='全部文章'?'暂时没有文章。':'这一栏暂无文章。'+link('/articles?topic=全部文章','全部文章')}</p>`)
 }
 let marketView='',marketCategory='',notices=[],shownLocal=new Set();
 let requests=[], editions=[], moreEditions=false, lookupSeq=0, orderFlight,orderFailures=0;
@@ -540,14 +569,17 @@ function draw(){
     root.innerHTML=weeklyPage();mountWeek(root,weekly,items,row,esc);return
   }
   root.innerHTML=(views[path]||daily)();
-  if(page==='search')results()
+  if(page==='search'){
+    results();
+    window.Shuying.people?.clueSearch?.($('#find'),$('#matches'),null,()=>location.reload())
+  }
 }
 function modal(heading,content){
   panel.setAttribute('aria-label',heading);
   panel.innerHTML=`<div class="head"><span class="eyebrow">${esc(heading)}</span>${action('close','关闭','','quiet')}</div>${content}<p role="status" class="muted"></p>`;
   if(!panel.open)panel.showModal();panel.scrollTop=0;
 }
-function previewBook(x){
+function previewBook(x,facts){
   const saved=localEdition(x)||byId[x.id]||x;
   const meta=x.notice?noticeLine(x):[x.subject,lang(x.language),x.format].filter(Boolean).join(' · ');
   const version=x.available||saved.available;
@@ -570,7 +602,7 @@ function previewBook(x){
     ${x.notice&&saved.want&&(version||x.readable)?action('watch','取消提醒',x.id,'quiet'):''}
     ${x.requestable&&!version&&!x.readable?action('order-work','请求自动下载',x.id,'secondary'):''}</div>
     ${creditLink}`)
-  bookAbout(x);
+  bookAbout(x,facts);
 }
 async function bookRating(x,box){
   const path='/works/'+encodeURIComponent(x.id)+'/rating';
@@ -890,7 +922,16 @@ async function start(){
     const selected=params.get('edition');
     if(selected&&/^[a-zA-Z0-9_-]{1,100}$/.test(selected)){
       if(byId[selected])openSuggested(byId[selected]);
-      else try{const facts=await api('/works/'+selected+'/about');if(facts.edition)openSuggested(facts.edition)}catch(e){warn(e.message)}
+      else try{
+        const facts=await api('/works/'+selected+'/about');
+        if(facts.edition?.id!==selected)throw Error('这个版本暂时不可用');
+        if(location.pathname===base+path&&!occupied())openSuggested(facts.edition,facts)
+      }catch(e){
+        if(!signedOut&&location.pathname===base+path&&!occupied()){
+          if(searchTerm){query=searchTerm.trim().slice(0,60);visit('/search');warn('这个版本暂时不可用，已按书名查找')}
+          else warn(e.message)
+        }
+      }
     }else if(id&&path.startsWith('/shelf')){
       await openWork(id).catch(e=>warn(e.message))
     }else if(resolve&&path==='/search'){

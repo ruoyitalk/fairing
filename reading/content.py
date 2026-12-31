@@ -55,6 +55,17 @@ def douban_items():
                     AND w.fmt NOT IN ('edition','wanted','listing') ORDER BY w.title,w.id""")]
 
 
+@api.get('/clue-books')
+def clue_books():
+    # Socket only. Reuse discovery metadata without reading articles, positions,
+    # book bodies or external detail pages. User descriptions stay at the gateway.
+    books=shelf.notice_candidates()
+    offers=shelf.prepare(books)
+    for book in books:
+        book['ready']=True
+    return [discovery.work_card(discovery.decorate(x)) for x in books+offers if not x.get('archive')]
+
+
 @api.get('/continue')
 def continue_reading(detail:bool=False):
     # A small resume response for opening the latest book without fetching recommendations.

@@ -150,6 +150,12 @@ def local_books():
 def exists():
     return (store.root()/'public-catalogue.sqlite').is_file()
 
+def work_card(x):
+    return {k:x[k] for k in ('id','kind','fmt','title','shortTitle','series','intro','author','source',
+            'language','format','origin','people','edition','ready','notice','versionLabel','issued','category',
+            'subject','publisher','isbn','provider','cover','motif','day') if k in x}
+
+
 def work_names(x):
     # An editorial alias and the original title identify the same work for
     # discovery. The catalogue still exposes each edition for explicit lookup.
@@ -213,9 +219,7 @@ def author(key,books=None,*,full=False,scores=False):
         group=next((groups[a] for a in aliases if a in groups),x['id'])
         for alias in aliases: groups.setdefault(alias,group)
         if not full and group!=x['id']: continue
-        display={k:x[k] for k in ('id','kind','fmt','title','shortTitle','series','intro','author','source',
-                 'language','format','origin','people','edition','ready','notice','versionLabel','issued','category',
-                 'subject','publisher','isbn','provider','cover','motif','day') if k in x}
+        display=work_card(x)
         consumed=not names.isdisjoint(read)
         work=dict(book=display,role=person['role'],recommend=not x.get('notice') and not consumed and names.isdisjoint(ignored))
         if full:
@@ -282,6 +286,13 @@ def about(key):
     isbn=(notice or {}).get('isbn','').replace('-','')
     info=metadata(isbn,int(time.time()//1800),ref) if (isbn or ref) and not (owned or {}).get('doubanSubject') else {}
     data=dict(info)
+    # Never send a private import or a personal request to an external title search.
+    if row or notice:
+        data['publicTitle']=x.get('series') or x.get('shortTitle') or x['title']
+    if ref and (row or (owned or {}).get('source')=='自动获取'):
+        data['sourceEdition']=store.uid('pg:'+ref)
+        if ref in SELECTION:
+            data['publicTitle']=SELECTION[ref][0]
     if owned and owned.get('doubanSubject'):
         data['linkedSubject']=owned['doubanSubject']
     if notice:

@@ -87,6 +87,23 @@ export function shelfRows(items){
   ])
 }
 
+const lowered=x=>x.dismissed||['没兴趣','太啰嗦','不喜欢文风'].includes(x.feedback);
+const titleKey=x=>displayTitle(x).normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
+
+// The library is already in article date and arrival order. Do not let a
+// preferred subject, a repeated title or a hidden resume bump a newer story.
+export function latestArticles(items){
+  const seen=new Set(), rows=[];
+  for(const x of items){
+    if(x.kind!=='article'||!x.ready||!x.suggestible||x.archive||x.position||x.finished||lowered(x))continue;
+    const key=titleKey(x)||x.id;
+    if(seen.has(key))continue;
+    seen.add(key);rows.push(x);
+    if(rows.length===3)break;
+  }
+  return rows
+}
+
 export function frontPage(picks,ranked,round=0,size=4,offers=[],day=''){
   const seen=new Set();
   const owned=[...picks,...ranked].filter(a=>a?.suggestible&&!a.archive);
@@ -96,7 +113,7 @@ export function frontPage(picks,ranked,round=0,size=4,offers=[],day=''){
   const serial=Math.floor(Date.parse(day)/86400000)||0;
   const localFirst=serial%(shelf.length===1?7:3)===0||!available.length;
   if(shelf.length)shelf.push(...shelf.splice(0,serial%shelf.length));
-  const lower=x=>Number(x.dismissed||['没兴趣','太啰嗦','不喜欢文风'].includes(x.feedback));
+  const lower=x=>lowered(x)?1:0;
   shelf.sort((a,b)=>lower(a)-lower(b));
   // When the only unread local book and the leading download share an
   // author, the author spread would otherwise hide the readable copy.
@@ -113,17 +130,16 @@ export function frontPage(picks,ranked,round=0,size=4,offers=[],day=''){
     if(shelf[i])pair.splice(localFirst?0:1,0,shelf[i]);
     mix.push(...pair)
   }
-  const pool=[...mix,...owned.filter(a=>a.kind==='article')].sort((a,b)=>lower(a)-lower(b)).filter(a=>{
+  const pool=mix.sort((a,b)=>lower(a)-lower(b)).filter(a=>{
     if(a.archive||a.position||a.finished)return false;
-    const key=a.kind+':'+displayTitle(a).normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
+    const key=a.kind+':'+titleKey(a);
     if(seen.has(key))return false;
     seen.add(key);return true
   });
   // Preserve the server's preference order after interleaving new titles
   // and owned copies; a direct negative rating can still be found in both.
-  const books=spread(pool.filter(a=>a.kind!=='article'),a=>a.author).sort((a,b)=>lower(a)-lower(b));
-  const articles=spread(pool.filter(a=>a.kind==='article'),a=>a.source).sort((a,b)=>lower(a)-lower(b));
+  const books=spread(pool,a=>a.author).sort((a,b)=>lower(a)-lower(b));
   const offset=round*size%Math.max(1,books.length);
   return {books:books.concat(books).slice(offset,offset+Math.min(size,books.length)),
-    canRotate:books.length>size,articles:articles.slice(0,5)}
+    canRotate:books.length>size}
 }

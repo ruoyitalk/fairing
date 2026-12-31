@@ -318,7 +318,8 @@ test('reading front uses a local opening once, falls back without artwork and ke
   assert.equal($('.front').textContent.split(phrase).length,2);
   $('.panorama').dispatchEvent(new window.Event('error'));
   assert.equal($('.panorama').hidden,true);
-  assert.equal($('.open-feature').dataset.do,'read')
+  assert.equal($('.open-feature').dataset.do,'read');
+  assert.match($('[data-section-id=stories] a').textContent,/^全部文章/)
 });
 test('reader follows system until the user explicitly picks paper and does not alter position',async t=>{
   const $=environment(t);
@@ -474,7 +475,7 @@ test('a slow library failure keeps the fast resume card and reconnects without w
   hidden=false;document.dispatchEvent(new window.Event('visibilitychange'));signal('online');
   await until(()=>$('.pick-shelf'));await pause();
   assert.equal(calls,2);
-  assert.deepEqual([...document.querySelectorAll('.front>section')].map(e=>e.dataset.sectionId),['continue','books','stories']);
+  assert.deepEqual([...document.querySelectorAll('.front>section')].map(e=>e.dataset.sectionId),['continue','stories','books']);
   assert.equal(document.querySelectorAll('.pick-shelf > button').length,6);
   assert.equal($('.pick-shelf button').dataset.do,'detail');
   assert.match($('.story-open').textContent,/月刊 · 6 分钟/);
@@ -514,4 +515,140 @@ test('a new local pick opens the introduction without starting a reading session
   assert.equal($('#panel [data-do=read]').dataset.id,other.id);
   assert.ok($('#reader').hidden);
   assert.ok(calls.every(([url,method])=>method==='GET'&&!/\/(place|chapter|state|acquire)\b/.test(url)));
+});
+
+test('latest readable headlines lead the book shelf, default articles include the entire day, and picks stay separate',async t=>{
+  const $=environment(t);
+  history.replaceState(null,'',base+'/');
+  const row=(id,day,title,over={})=>({id,title,day,kind:'article',fmt:'text',source:'月刊',ready:true,suggestible:true,minutes:6,...over});
+  const today='2026-12-31';
+  const items=[
+    row('ended',today,'已读稿',{finished:1,suggestible:false,added:9}),
+    row('hidden',today,'过滤稿',{suggestible:false,added:8}),
+    row('down',today,'降权稿',{feedback:'没兴趣',added:7}),
+    row('n1',today,'地铁的最后一班车',{added:6}),
+    row('copy',today,'地铁的最后一班车！',{added:5}),
+    row('n2',today,'河岸边的鹭鸟',{added:4}),
+    row('n3','2026-12-30','今年第一场雪'),
+    row('o3','2026-01-21','机器人与生物实验',{passage:'旧稿开头'}),
+    row('o2','2026-01-13','山村悬疑'), row('o1','2026-01-01','家族命运')
+  ];
+  globalThis.fetch=async url=>{
+    if(url.endsWith('/library'))return Response.json({today,items,picks:['o1','o2','o3'],readingOrder:['o1','o2','o3','n1','copy','n3','n2','down'],sources:[]});
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    if(url.includes('people?scope=books'))return Response.json({following:[],suggestions:[]});
+    return Response.json({item:null})
+  };
+  await import('../reading/web/home.js?news');
+  await until(()=>$('.front'));
+  const ids=selector=>Array.from(document.querySelectorAll(selector),x=>x.dataset.id);
+  assert.deepEqual(ids('.story-open'),['n1','n2','n3']);
+  assert.match($('.story-open').textContent,/今天 · 月刊/);
+  assert.match($('[data-section-id=stories]').textContent,/12月30日/);
+  assert.doesNotMatch($('.front').textContent,/旧稿开头/);
+  assert.equal($('.front>section').dataset.sectionId,'stories');
+  const visit=path=>{history.pushState(null,'',base+path);window.dispatchEvent(new window.PopStateEvent('popstate'))};
+  visit('/articles');
+  assert.equal($('[data-filter=topic]').value,'全部文章');
+  assert.deepEqual(ids('.headline').slice(0,5),['ended','hidden','down','n1','copy']);
+  visit('/articles?topic=推荐');
+  assert.deepEqual(ids('.headline').slice(0,3),['o1','o2','o3']);
+});
+test('article list stays reachable with no eligible headlines',async t=>{
+  const $=environment(t);
+  history.replaceState(null,'',base+'/');
+  globalThis.fetch=async url=>{
+    if(url.endsWith('/library'))return Response.json({items:[{id:'x',kind:'article',title:'昨日',ready:true,fmt:'text',finished:true,suggestible:false}],picks:[],readingOrder:[],sources:[]});
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    return Response.json({item:null,following:[],suggestions:[]})
+  };
+  await import('../reading/web/home.js?no-headlines');
+  await until(()=>$('.front'));
+  assert.equal($('.story-open'),null);
+  assert.match($('[data-section-id=stories] a').textContent,/^全部文章/);
+});
+
+test('book descriptions never enter a catalogue request or a wish, and hits open the ordinary edition', {skip:!process.env.SHUYING_SHARED},async t=>{
+  const $=environment(t);
+  history.replaceState(null,'',base+'/search');
+  const calls=[];
+  const card={id:'a'.repeat(32),title:'Treasure Island',shortTitle:'金银岛',kind:'book',author:'作者',fmt:'listing',edition:true,intro:'一个少年找到藏宝图。'};
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push([url,opts.body]);
+    if(url.endsWith('/library'))return Response.json({items:[],picks:[],readingOrder:[],sources:[]});
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    if(url.endsWith('/catalogue'))return Response.json({results:[],more:false});
+    if(url.endsWith('/clues'))return Response.json({items:[{book:card,reason:'少年、藏宝图'}]});
+    if(url.endsWith('/about'))return Response.json({edition:card,people:[],adaptations:[{key:'movie:6646',kind:'movie',title:'金银岛',date:'1950'}]});
+    throw Error(url);
+  };
+  await import('../reading/web/home.js?by-clue');
+  await until(()=>$('.sy-clue-toggle'));
+  $('.sy-clue-toggle').click();
+  const input=$('.sy-clues input');
+  input.value='一个少年拿到了藏宝图';
+  input.dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert.equal($('#matches').hidden,true);
+  input.form.requestSubmit();
+  await until(()=>$('.sy-clue-hit'));
+  assert.match($('.sy-clue-hit').textContent,/金银岛.*藏宝图/);
+  assert.doesNotMatch($('.sy-clues').textContent,/按完整书名请求|想读|查公开书目/);
+  $('.sy-clue-hit').click();
+  await until(()=>$('#panel .sy-cross a'));
+  assert.equal($('#panel .sy-cross a').getAttribute('href'),'/cinema?work=movie%3A6646');
+  assert.match($('#panel .sy-cross').textContent,/影视改编.*金银岛.*1950/);
+  assert.equal($('#query').value,'');
+  assert.deepEqual(calls.filter(([,body])=>body?.includes('藏宝图')).map(([url])=>url),[base+'/api/v1/clues']);
+  assert.ok(calls.every(([url])=>!/\/(lookup|want|acquire|rating|state)$/.test(url)));
+  assert.equal(location.search,'');
+});
+
+test('an edition handoff opens once with two adaptations and only uses a manual search for ambiguous books', {skip:!process.env.SHUYING_SHARED},async t=>{
+  const $=environment(t),edition='e'.repeat(32);
+  history.replaceState(null,'',base+'/?edition='+edition);
+  const calls=[];
+  const card={id:edition,title:'三国演义',author:'罗贯中',kind:'book',fmt:'listing',edition:true};
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push([url,opts.method||'GET']);
+    if(url.endsWith('/library'))return Response.json({items:[],picks:[],readingOrder:[],sources:[]});
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    if(url.endsWith('/about'))return Response.json({edition:card,publicTitle:'三国演义',people:[],
+      adaptations:[{key:'tv:18604',kind:'tv',title:'三国',date:'2010'},{key:'tv:72645',kind:'tv',title:'三国演义',date:'1994'}]});
+    return Response.json({item:null,following:[],suggestions:[]});
+  };
+  await import('../reading/web/home.js?linked-edition');
+  await until(()=>$('#panel .sy-cross a'));
+  assert.equal(document.querySelectorAll('#panel .sy-cross a').length,2);
+  assert.match($('#panel .sy-cross').textContent,/三国 · 2010.*三国演义 · 1994/);
+  assert.doesNotMatch($('#panel').textContent,/搜同名影视/);
+  assert.equal(calls.filter(([url])=>url.endsWith('/about')).length,1);
+  assert.ok(calls.every(([,method])=>method==='GET'));
+  assert.equal(location.search,'');
+  globalThis.fetch=async()=>Response.json({edition:card,publicTitle:'三国演义',people:[]});
+  window.Shuying.openBook(card);
+  await until(()=>$('#panel .sy-cross a'));
+  assert.equal($('#panel .sy-cross a').textContent,'搜同名影视');
+  assert.equal($('#panel .sy-cross a').getAttribute('href'),'/cinema?search=film');
+});
+
+test('a missing or mismatched original edition falls back to a deliberate title search', {skip:!process.env.SHUYING_SHARED},async t=>{
+  const $=environment(t);
+  history.replaceState(null,'',base+'/?edition='+'a'.repeat(32));
+  sessionStorage.setItem('shuying:book-search','三国演义');
+  const calls=[];
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push([url,opts.method||'GET']);
+    if(url.endsWith('/library'))return Response.json({items:[],picks:[],readingOrder:[],sources:[]});
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    if(url.endsWith('/about'))return Response.json({edition:{id:'b'.repeat(32),title:'三国演义',author:'其他作者',kind:'book',fmt:'listing',edition:true}});
+    if(url.endsWith('/catalogue'))return Response.json({results:[],more:false});
+    return Response.json({item:null,following:[],suggestions:[]});
+  };
+  await import('../reading/web/home.js?edition-unavailable');
+  await until(()=>$('#query'));
+  assert.equal($('#panel').open,false);
+  assert.equal($('#query').value,'三国演义');
+  assert.equal(location.pathname,base+'/search');
+  assert.equal(sessionStorage.getItem('shuying:book-search'),null);
+  assert.ok(calls.every(([url,method])=>method==='GET'||url.endsWith('/catalogue')));
 });

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readerPath,returnPath,slicePage,frontPage} from '../reading/web/routes.js';
+import {readerPath,returnPath,slicePage,frontPage,latestArticles} from '../reading/web/routes.js';
 import {weeklyPage} from '../reading/web/week.js';
 
 test('restore links from an actual Location shape after login, reload and back',()=>{
@@ -31,7 +31,7 @@ test('shelf and article pages do not skip rows after a filter changes',()=>{
   assert.equal(slicePage([],2,10).total,1);
   assert.deepEqual(slicePage(rows.slice(0,4),2,10).rows,rows.slice(0,4));
 });
-test('recommendations keep exclusions and put different sources and authors first',()=>{
+test('book recommendations still spread authors while unread news keeps library order',()=>{
   const items=Array.from({length:16},(_,i)=>({id:i,title:'作品'+i,kind:i<9?'book':'article',
     suggestible:true,author:i<2?'A':'A'+i,source:i<11?'B':'B'+i}));
   items[3].dismissed=true;
@@ -41,7 +41,9 @@ test('recommendations keep exclusions and put different sources and authors firs
   items[15].title=items[9].title;
   const first=frontPage([items[0],items[9]],items);
   assert.deepEqual(first.books.map(x=>x.id),[0,2,7,8]);
-  assert.deepEqual(first.articles.map(x=>x.id),[9,11,12,13,14]);
+  const recent=items.map(x=>({...x,ready:true}));
+  assert.deepEqual(latestArticles(recent).map(x=>x.id),[9,10,11]);
+  assert.deepEqual(latestArticles([recent[9],recent[15]]).map(x=>x.id),[9]);
   assert.equal(frontPage([],items,1).books[0].id,1);
   assert.equal(frontPage([],items.slice(0,3)).canRotate,false);
   assert.deepEqual(frontPage([],[]).books,[]);

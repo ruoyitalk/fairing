@@ -1,5 +1,5 @@
 import json
-from reading import catalogue, discovery
+from reading import catalogue, discovery, store
 from tests.test_reading import instance
 from tests.test_orders import populate, queue
 
@@ -69,3 +69,37 @@ def test_full_author_index_includes_late_entries_and_version_identity(queue,monk
     assert len({r['group'] for r in rows if r['book']['title']=='Volume 2'})==1
     assert any(r['book']['title']=='Volume 109' for r in rows)
     assert not any({'position','url','review','stars','doubanSubject'} & r['book'].keys() for r in rows)
+
+
+def test_clue_cards_are_local_metadata_and_adaptations_use_editions(queue,monkeypatch):
+    client,_=queue
+    public=catalogue.item('pg','23950','三國志演義','罗贯中','中文',10)
+    other=catalogue.item('pg','9999','三国演义','另一位作者','中文',11)
+    populate(public,other)
+    def forbidden(*args,**kwargs):
+        raise AssertionError("no per-book enrichment or outside requests")
+    monkeypatch.setattr(discovery,'metadata',forbidden)
+    cards=client.get('/api/v1/clue-books').json()
+    card=next(x for x in cards if x['id']==public['id'])
+    assert card['shortTitle']=='三国演义' and card['edition'] and card['intro']
+    assert all(x['kind']!='article' and not {'url','position','stars','feedback','excerpt','review','body','doubanSubject'} & x.keys()
+               for x in cards)
+    monkeypatch.setattr(discovery,'metadata',lambda *args:{})
+    facts=lambda row:client.get('/api/v1/works/'+row['id']+'/about').json()
+    assert facts(public)['sourceEdition']==public['id']
+    assert facts(other)['sourceEdition']==other['id']!=public['id']
+
+
+def test_download_keeps_its_source_edition_but_an_import_never_hands_off_a_title(queue,monkeypatch):
+    client,_=queue
+    monkeypatch.setattr(discovery,'metadata',lambda *args:{})
+    owned,manual,wanted='1'*32,'2'*32,'3'*32
+    with store.db() as db:
+        for key,source,fmt in [(owned,'自动获取','epub'),(manual,'手动导入','epub'),(wanted,'我的书单','wanted')]:
+            store.upsert(db,dict(id=key,title='三國志演義',source=source,kind='book',fmt=fmt,
+                                 url='https://www.gutenberg.org/ebooks/23950' if key!=wanted else ''))
+    facts=client.get('/api/v1/works/'+owned+'/about').json()
+    assert facts['sourceEdition']==store.uid('pg:23950') and facts['publicTitle']=='三国演义'
+    for key in (manual,wanted):
+        result=client.get('/api/v1/works/'+key+'/about')
+        assert result.status_code==200 and not {'sourceEdition','publicTitle'} & result.json().keys()
