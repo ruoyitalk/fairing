@@ -931,6 +931,12 @@ async function start(){
     }
     if(signedOut)return;
     const first=!loaded;loaded=true;
+    // The initial URL has already been consumed. Keep its edition until
+    // the tab is visible, unless navigation has taken over in the meantime.
+    if(first&&params.get('edition')&&document.hidden){
+      await new Promise(done=>document.addEventListener('visibilitychange',done,{once:true}));
+      if(signedOut||page)return
+    }
     // Resolve the request before mounting either search form. A user who
     // navigates while the order is in flight already owns the new page.
     if(first&&resolve&&path==='/search'&&!params.get('edition')&&!page){

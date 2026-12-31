@@ -652,6 +652,46 @@ test('an edition handoff opens once with two adaptations and only uses a manual 
   assert.equal($('#panel .sy-cross a').getAttribute('href'),'/cinema?search=film');
 });
 
+for(const leave of [false,true])test('an original loaded in the background '+(leave?'never reclaims a different page':'opens once when visible'),{skip:!process.env.SHUYING_SHARED},async t=>{
+  const $=environment(t),edition='e'.repeat(32);
+  history.replaceState(null,'',base+'/?edition='+edition);
+  const card={id:edition,title:'三国演义',kind:'book',fmt:'listing',edition:true};
+  let release,details=0,hidden=false,reads=0;
+  Object.defineProperty(document,'hidden',{get:()=>hidden,configurable:true});
+  globalThis.fetch=async url=>{
+    if(url.endsWith('/library')){
+      if(++reads===1)await new Promise(resolve=>{release=resolve});
+      return Response.json({items:[],picks:[],readingOrder:[],sources:[]})
+    }
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    if(url.endsWith('/about')){
+      details++;
+      return Response.json({edition:card,people:[],adaptations:[{key:'tv:18604',kind:'tv',title:'三国',date:'2010'}]})
+    }
+    return Response.json({item:null,following:[],suggestions:[]})
+  };
+  const visible=value=>{
+    hidden=!value;document.dispatchEvent(new window.Event('visibilitychange'))
+  };
+  await import('../reading/web/home.js?background-original='+leave);
+  await until(()=>release);
+  visible(false);release();await pause();
+  assert.equal(details,0);
+  if(leave){
+    history.pushState(null,'',base+'/articles');
+    window.dispatchEvent(new window.PopStateEvent('popstate'));
+    visible(true);await pause();
+    assert.equal($('#app').dataset.view,'articles');
+    assert.equal(details,0);
+    return
+  }
+  visible(true);await until(()=>$('.front'));await pause();
+  assert.equal(details,1);
+  assert.ok($('#panel .sy-cross a'));
+  $('#panel').close();visible(false);visible(true);await pause();
+  assert.equal(details,1)
+});
+
 test('a missing or mismatched original edition falls back to a deliberate title search', {skip:!process.env.SHUYING_SHARED},async t=>{
   const $=environment(t);
   history.replaceState(null,'',base+'/?edition='+'a'.repeat(32));
