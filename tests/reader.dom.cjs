@@ -697,6 +697,58 @@ test('choosing a pending edition cannot attach an unrelated description result t
   assert.ok(calls.every(([url,method])=>method==='GET'||url.endsWith('/catalogue')));
 });
 
+for(const leave of [false,true])test('a delayed edition choice '+(leave?'cannot claim a separate description download':'offers only its original request'),{skip:!process.env.SHUYING_SHARED},async t=>{
+  const $=environment(t),posts=[];
+  const job={id:'c'.repeat(32),status:'choose',title:'红楼梦',kind:'book'};
+  const book={id:'d'.repeat(32),title:leave?'金银岛':job.title,kind:'book',fmt:'listing',edition:true};
+  history.replaceState(null,'',base+'/search?resolve='+job.id);
+  let release;
+  globalThis.fetch=async(url,opts={})=>{
+    if(url.endsWith('/library'))return Response.json({items:[],picks:[],readingOrder:[],sources:[]});
+    if(url.endsWith('/requests')){
+      if(opts.body){
+        posts.push(JSON.parse(opts.body));
+        return Response.json({},{status:409}) // Keep the test on this page.
+      }
+      await new Promise(resolve=>{release=resolve});
+      return Response.json({requests:[job]})
+    }
+    if(url.endsWith('/catalogue'))return Response.json({results:JSON.parse(opts.body).exact?[book]:[],more:false});
+    if(url.endsWith('/clues'))return Response.json({items:[{book,reason:'藏宝图'}]});
+    if(url.endsWith('/about'))return Response.json({edition:book,people:[]});
+    throw Error(url)
+  };
+  await import('../reading/web/home.js?slow-choice='+leave);
+  await until(()=>release);
+  if(leave){
+    history.pushState(null,'',base+'/search');
+    window.dispatchEvent(new window.PopStateEvent('popstate'));
+    await until(()=>$('.sy-clue-toggle'));
+    $('.sy-clue-toggle').click();
+    const input=$('.sy-clues input');
+    input.value='少年找到藏宝图';input.form.requestSubmit();
+    await until(()=>$('.sy-clue-hit'));
+    $('.sy-clue-hit').click();
+    await until(()=>$('#panel [data-do=order]'));
+    release();await pause();
+    const download=$('#panel [data-do=order]');
+    assert.equal(download.textContent,'下载');download.click();
+    await until(()=>posts.length);await pause();
+    assert.equal(posts[0].edition,book.id);
+    assert.ok(!posts[0].resolves,JSON.stringify(posts[0]));
+    assert.equal($('#query').value,'');
+  }else{
+    const mounted=!!$('.sy-clue-toggle');
+    release();
+    await until(()=>$('#editions .offer button'));
+    const choice=$('#editions .offer button');
+    assert.equal(choice.textContent,'选这个版本');choice.click();
+    await until(()=>posts.length);await pause();
+    assert.deepEqual(posts,[{edition:book.id,resolves:job.id}]);
+    assert.equal(mounted,false);
+  }
+});
+
 test('a thin readable hit must resolve on the shelf before opening or changing progress', {skip:!process.env.SHUYING_SHARED},async t=>{
   const $=environment(t);
   history.replaceState(null,'',base+'/search');

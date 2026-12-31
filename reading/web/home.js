@@ -376,7 +376,7 @@ function offer(d,caption='下载'){
     return button.op==='requests'?link('/requests',button.text):
       action(button.op,button.text,button.id,button.op==='watch'?'secondary':'')
   }
-  if(resolving)return action('order','选这个版本',d.id,'');
+  if(resolving)return action('choose-edition','选这个版本',d.id,'');
   const req=keyById(d.id);
   const owned=localEdition(d);
   if(owned)return action('read','打开阅读',owned.id,'');
@@ -814,7 +814,8 @@ async function handle(el){
     return
   }
   if(op==='category'){marketCategory=id==='全部题材'?'':id;return results()}
-  if(op==='order')return requestEdition({edition:id,resolves:page==='search'?resolving:''});
+  if(op==='order')return requestEdition({edition:id});
+  if(op==='choose-edition'&&page==='search'&&resolving)return requestEdition({edition:id,resolves:resolving});
   if(op==='order-work')return requestEdition(x.edition?{edition:id}:{work:id});
   if(op==='request-title'){
     const title=query.trim();
@@ -860,7 +861,7 @@ async function handle(el){
 }
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button[data-do]');if(!b)return;
-  b.disabled=true;const saved=['order','order-work','lookup'].includes(b.dataset.do)?b.textContent:null;
+  b.disabled=true;const saved=['order','choose-edition','order-work','lookup'].includes(b.dataset.do)?b.textContent:null;
   if(saved!==null)b.textContent='查询中…';
   try{await handle(b)}catch(err){warn(err.message)}
   finally{b.disabled=false;if(saved!==null)b.textContent=saved}
@@ -930,17 +931,29 @@ async function start(){
     }
     if(signedOut)return;
     const first=!loaded;loaded=true;
+    // Resolve the request before mounting either search form. A user who
+    // navigates while the order is in flight already owns the new page.
+    if(first&&resolve&&path==='/search'&&!params.get('edition')&&!page){
+      root.innerHTML='<p class="muted">正在核对可选版本…</p>';
+      await updateOrders().catch(()=>{});
+      if(signedOut||page)return;
+      const job=keyById(resolve);
+      if(job?.status==='choose'){
+        resolving=job.id;query=job.title;catalogueKind=job.kind
+      }else warn('暂时无法选版本，请回到进度页核对');
+      repaint();return
+    }
     if(first||changed&&(page!=='week'||oldWeek!==weekly?.week))repaint();
     if(document.hidden||occupied())return false;
-    const orders=updateOrders().catch(()=>{});
+    updateOrders().catch(()=>{});
     if(page==='home')updatePreferences();
-    if(first&&location.pathname===base+path.split('?')[0])await deepLink(orders);
+    if(first&&location.pathname===base+path.split('?')[0])await deepLink();
   }
   updates=window.Shuying.refreshLoop?.({read,ready:()=>loaded||!!root.querySelector('.continue'),paused:occupied});
   if(updates)return updates.run(true);
   return read();
 
-  async function deepLink(orders){
+  async function deepLink(){
     const selected=params.get('edition');
     if(selected&&/^[a-zA-Z0-9_-]{1,100}$/.test(selected)){
       if(byId[selected])openSuggested(byId[selected]);
@@ -956,11 +969,6 @@ async function start(){
       }
     }else if(id&&path.startsWith('/shelf')){
       await openWork(id).catch(e=>warn(e.message))
-    }else if(resolve&&path==='/search'){
-      await orders;
-      const job=keyById(resolve);
-      if(job?.status!=='choose'){warn('请求已变化，请回到进度页核对');return}
-      resolving=job.id;query=job.title;catalogueKind=job.kind;draw()
     }
   }
 }
