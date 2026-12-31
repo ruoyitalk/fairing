@@ -531,10 +531,11 @@ test('latest readable headlines lead the book shelf, default articles include th
     row('n2',today,'河岸边的鹭鸟',{added:4}),
     row('n3','2026-12-30','今年第一场雪'),
     row('o3','2026-01-21','机器人与生物实验',{passage:'旧稿开头'}),
-    row('o2','2026-01-13','山村悬疑'), row('o1','2026-01-01','家族命运')
+    row('o2','2026-01-13','山村悬疑'), row('o1','2026-01-01','家族命运'),
+    ...[1,2,3,4].map(i=>row('a'+i,'2025-12-15','旧闻'+i,{topic:'时事'}))
   ];
   globalThis.fetch=async url=>{
-    if(url.endsWith('/library'))return Response.json({today,items,picks:['o1','o2','o3'],readingOrder:['o1','o2','o3','n1','copy','n3','n2','down'],sources:[]});
+    if(url.endsWith('/library'))return Response.json({today,items,picks:['o1','o2','o3'],readingOrder:['o1','o2','o3','n1','copy','n3','n2','down','a1','a2','a3','a4'],sources:[]});
     if(url.endsWith('/requests'))return Response.json({requests:[]});
     if(url.includes('people?scope=books'))return Response.json({following:[],suggestions:[]});
     return Response.json({item:null})
@@ -551,8 +552,25 @@ test('latest readable headlines lead the book shelf, default articles include th
   visit('/articles');
   assert.equal($('[data-filter=topic]').value,'全部文章');
   assert.deepEqual(ids('.headline').slice(0,5),['ended','hidden','down','n1','copy']);
-  visit('/articles?topic=推荐');
+  const select=value=>{
+    const menu=$('[data-filter=topic]');menu.value=value;
+    menu.dispatchEvent(new window.Event('change',{bubbles:true}));
+    assert.equal($('[data-filter=topic]').value,value);
+  };
+  select('推荐');
   assert.deepEqual(ids('.headline').slice(0,3),['o1','o2','o3']);
+  $('.pages a:last-child').click();
+  assert.equal($('[data-filter=topic]').value,'推荐');
+  assert.deepEqual(ids('.headline'),['a3','a4']);
+  select('时事');
+  assert.equal(new URL(location.href).searchParams.has('page'),false);
+  assert.deepEqual(ids('.headline'),['a1','a2','a3','a4']);
+  select('全部文章');
+  assert.deepEqual(ids('.headline').slice(0,3),['ended','hidden','down']);
+  $('.pages a:last-child').click();
+  assert.deepEqual(ids('.headline'),['a1','a2','a3','a4']);
+  $('.pages a:first-child').click();
+  assert.equal($('.headline').dataset.id,'ended');
 });
 test('article list stays reachable with no eligible headlines',async t=>{
   const $=environment(t);
@@ -572,14 +590,14 @@ test('book descriptions never enter a catalogue request or a wish, and hits open
   const $=environment(t);
   history.replaceState(null,'',base+'/search');
   const calls=[];
-  const card={id:'a'.repeat(32),title:'Treasure Island',shortTitle:'金银岛',kind:'book',author:'作者',fmt:'listing',edition:true,intro:'一个少年找到藏宝图。'};
+  const card={id:'a'.repeat(32),title:'Treasure Island',shortTitle:'金银岛',kind:'book',author:'作者',source:'古腾堡计划',fmt:'listing',edition:true,intro:'一个少年找到藏宝图。'};
   globalThis.fetch=async(url,opts={})=>{
     calls.push([url,opts.body]);
     if(url.endsWith('/library'))return Response.json({items:[],picks:[],readingOrder:[],sources:[]});
     if(url.endsWith('/requests'))return Response.json({requests:[]});
     if(url.endsWith('/catalogue'))return Response.json({results:[],more:false});
     if(url.endsWith('/clues'))return Response.json({items:[{book:card,reason:'少年、藏宝图'}]});
-    if(url.endsWith('/about'))return Response.json({edition:card,people:[],adaptations:[{key:'movie:6646',kind:'movie',title:'金银岛',date:'1950'}]});
+    if(url.endsWith('/about'))return Response.json({edition:{...card,url:'https://www.gutenberg.org/ebooks/120'},people:[],adaptations:[{key:'movie:6646',kind:'movie',title:'金银岛',date:'1950'}]});
     throw Error(url);
   };
   await import('../reading/web/home.js?by-clue');
@@ -596,6 +614,9 @@ test('book descriptions never enter a catalogue request or a wish, and hits open
   $('.sy-clue-hit').click();
   await until(()=>$('#panel .sy-cross a'));
   assert.equal($('#panel .sy-cross a').getAttribute('href'),'/cinema?work=movie%3A6646');
+  const source=$('#panel a[rel=noreferrer]');
+  assert.equal(source?.href,'https://www.gutenberg.org/ebooks/120');
+  assert.match(source.textContent,/古腾堡计划/);
   assert.match($('#panel .sy-cross').textContent,/影视改编.*金银岛.*1950/);
   assert.equal($('#query').value,'');
   assert.deepEqual(calls.filter(([,body])=>body?.includes('藏宝图')).map(([url])=>url),[base+'/api/v1/clues']);
@@ -650,5 +671,54 @@ test('a missing or mismatched original edition falls back to a deliberate title 
   assert.equal($('#query').value,'三国演义');
   assert.equal(location.pathname,base+'/search');
   assert.equal(sessionStorage.getItem('shuying:book-search'),null);
+  assert.ok(calls.every(([url,method])=>method==='GET'||url.endsWith('/catalogue')));
+});
+
+test('choosing a pending edition cannot attach an unrelated description result to that request', {skip:!process.env.SHUYING_SHARED},async t=>{
+  const $=environment(t);
+  const job={id:'target',status:'choose',title:'红楼梦',kind:'book'};
+  history.replaceState(null,'',base+'/search?resolve='+job.id);
+  const calls=[];
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push([url,opts.method||'GET']);
+    if(url.endsWith('/library'))return Response.json({items:[],picks:[],readingOrder:[],sources:[]});
+    if(url.endsWith('/requests'))return Response.json({requests:[job]});
+    if(url.endsWith('/catalogue'))return Response.json({results:[],more:false});
+    return Response.json({item:null});
+  };
+  await import('../reading/web/home.js?choosing');
+  await until(()=>$('#query')?.value===job.title);
+  assert.match($('#matches').textContent,/请选择需要的版本/);
+  assert.equal($('.sy-clue-toggle'),null);
+  $('#query').value='金银岛';
+  $('#query').dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert.doesNotMatch($('#matches').textContent,/请选择需要的版本/);
+  assert.equal(document.querySelectorAll('.sy-clue-toggle').length,1);
+  assert.ok(calls.every(([url,method])=>method==='GET'||url.endsWith('/catalogue')));
+});
+
+test('a thin readable hit must resolve on the shelf before opening or changing progress', {skip:!process.env.SHUYING_SHARED},async t=>{
+  const $=environment(t);
+  history.replaceState(null,'',base+'/search');
+  const hit={id:'3'.repeat(32),title:'小城里的人',kind:'book',fmt:'epub',ready:true};
+  let available=false;
+  const calls=[];
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push([url,opts.method||'GET']);
+    if(url.endsWith('/library'))return Response.json({items:available?[{...hit,position,rev:12,units:3}]:[],picks:[],readingOrder:[],sources:[]});
+    if(url.endsWith('/requests'))return Response.json({requests:[]});
+    if(url.endsWith('/catalogue'))return Response.json({results:[],more:false});
+    return Response.json({});
+  };
+  await import('../reading/web/home.js?stale-card');
+  await until(()=>$('#query'));
+  window.Shuying.openBook(hit);
+  await until(()=>$('#panel button.retry-match'));
+  assert.equal($('#panel [data-do=read]'),null);
+  assert.equal($('#panel [data-do=order]'),null);
+  available=true;
+  $('#panel .retry-match').click();
+  await until(()=>$('#panel [data-do=read]'));
+  assert.match($('#panel').textContent,/继续阅读/);
   assert.ok(calls.every(([url,method])=>method==='GET'||url.endsWith('/catalogue')));
 });

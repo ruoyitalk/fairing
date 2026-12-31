@@ -88,7 +88,21 @@ async function updatePreferences(redraw=true){
 function openSuggested(x,facts){
   const local=localEdition(x);
   if(local)return detail(local);
-  if(x.ready&&byId[x.id])return detail(byId[x.id]);
+  // A discovery card omits the reading position and revision. Never insert
+  // one as a readable book if our shelf still predates the search result.
+  if(x.ready){
+    modal('作品详情','<p class="shelf-check">正在核对书架…</p>');
+    const status=panel.querySelector('.shelf-check');
+    refresh(false).catch(()=>{}).then(()=>{
+      if(!panel.open||!status.isConnected)return;
+      if(byId[x.id]?.ready)return detail(byId[x.id]);
+      status.textContent='暂时没在书架找到这本书。';
+      const retry=document.createElement('button');
+      retry.type='button';retry.className='quiet retry-match';retry.textContent='重新核对';
+      retry.onclick=()=>openSuggested(x);status.after(retry)
+    });
+    return
+  }
   if(!byId[x.id])byId[x.id]=x;
   previewBook(x,facts)
 }
@@ -105,6 +119,8 @@ function bookAbout(x,initial){
   Promise.resolve(initial||api('/works/'+encodeURIComponent(x.id)+'/about')).then(facts=>{
     if(!lead.isConnected)return;
     if(facts.people?.length)links(facts.people);
+    const source=panel.querySelector('.edition-source');
+    if(source&&facts.edition?.id===x.id&&facts.edition.url)source.innerHTML=editionCredit(facts.edition);
     if(x.notice&&!x.available&&!x.readable&&!x.options&&(facts.edition?.available||facts.edition?.readable)){
       previewBook({...x,...facts.edition});return
     }
@@ -479,6 +495,9 @@ function resultAuthors(data){
 }
 function results(){
   const el=$('#matches');if(!el)return;
+  // Choosing an edition belongs to one pending request. Only mount the
+  // independent description form once the reader leaves that selection.
+  if(!resolving&&!$('.sy-clues'))window.Shuying.people?.clueSearch?.($('#find'),el,null,()=>location.reload());
   const clean=t=>String(t).normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
   const q=clean(query);
   const data=q&&!resolving&&viewFor(marketView)==='available'?items.filter(x=>x.archive!=='验收样例'&&!x.edition&&!x.notice&&
@@ -569,15 +588,17 @@ function draw(){
     root.innerHTML=weeklyPage();mountWeek(root,weekly,items,row,esc);return
   }
   root.innerHTML=(views[path]||daily)();
-  if(page==='search'){
-    results();
-    window.Shuying.people?.clueSearch?.($('#find'),$('#matches'),null,()=>location.reload())
-  }
+  if(page==='search')results()
 }
 function modal(heading,content){
   panel.setAttribute('aria-label',heading);
   panel.innerHTML=`<div class="head"><span class="eyebrow">${esc(heading)}</span>${action('close','关闭','','quiet')}</div>${content}<p role="status" class="muted"></p>`;
   if(!panel.open)panel.showModal();panel.scrollTop=0;
+}
+function editionCredit(x){
+  const name=esc(x.source);
+  const link=/^https?:\/\//.test(x.url||'')?`<a target="_blank" rel="noreferrer" href="${esc(x.url)}">${name} ↗</a>`:name;
+  return link+(x.firstSeen?' · 本站首次收录 '+esc(x.firstSeen):'')
 }
 function previewBook(x,facts){
   const saved=localEdition(x)||byId[x.id]||x;
@@ -592,7 +613,8 @@ function previewBook(x,facts){
       '目前只有书目。设提醒后，找到匹配版本时会在阅读页提示。'):
       x.intro||'下载并校验完成后，就能在书架打开。';
   const choice=choices?'':version&&!x.readable&&!saved.readable?offer(version):offer(x);
-  const creditLink=x.url?`<hr><small><a target="_blank" rel="noreferrer" href="${esc(x.url)}">${esc(x.source)} ↗</a>${x.firstSeen?' · 本站首次收录 '+esc(x.firstSeen):''}</small>`:'';
+  const source=!x.url&&saved.id===x.id&&saved.url?saved:x;
+  const creditLink=source.url||source.source?`<hr><small class="edition-source">${editionCredit(source)}</small>`:'';
   modal(x.notice?'书目信息':x.kind==='comic'?'漫画':'书籍版本',`${bookHeading(x,esc([x.people?.length?'':x.author,meta].filter(Boolean).join(' · ')))}
     ${x.isbn?`<p><small>ISBN　${esc(x.isbn)}</small></p>`:''}
     <p class="summary">${esc(note)}</p>
@@ -812,7 +834,7 @@ async function handle(el){
   if(op==='detail')return detail(x);
   if(op==='import')return $('#pick').click();
   if(op==='filter')return visit(pageLink(1,id,'全部'));
-  if(op==='topic')return visit(pageLink(1,'全部',id==='推荐'?'全部':id));
+  if(op==='topic')return visit(pageLink(1,'全部',id));
   if(op==='read'||op==='sample'||op==='review')return openWork(id,op==='sample',op==='review');
   if(op==='lookup'||op==='wish'){
     const q=query.trim();if(!q)return;
